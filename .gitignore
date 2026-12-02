@@ -1,0 +1,11 @@
+.dart_tool/
+build/
+.flutter-plugins*
+.packages
+pubspec_overrides.yaml
+node_modules/
+# Never commit credentials
+serviceAccount*.json
+*-firebase-adminsdk-*.json
+.env
+.env.*

@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "512543356994",
+    "project_id": "glipmse-f08ba",
+    "storage_bucket": "glipmse-f08ba.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:512543356994:android:9a551a28d15ebf8fda95db",
+        "android_client_info": {
+          "package_name": "com.example.glipmse"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "512543356994-cfu4gv1ekb5m0ierdbjdbnnqdt1fe0df.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC3bzy82MleO5XEJR3r7JcxdokqVJq6L2g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "512543356994-cfu4gv1ekb5m0ierdbjdbnnqdt1fe0df.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "512543356994-3779nr7qo357tluhcb6bvhug0odgoqr4.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.glipmse"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

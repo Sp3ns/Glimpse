@@ -1,0 +1,145 @@
+import 'package:flutter/material.dart';
+import '../../core/branding.dart';
+import '../../widgets/glimpse_logo.dart';
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../widgets/common.dart';
+import '../../widgets/dialogs.dart';
+import '../auth/interests_screen.dart';
+import '../profile/edit_profile_screen.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  Future<void> _set(BuildContext context, Map<String, Object?> changes) async {
+    final err = await context.read<AuthProvider>().updateSettings(changes);
+    if (err != null && context.mounted) showSnack(context, err, error: true);
+  }
+
+  Future<void> _logout(BuildContext context) async {
+    final ok = await confirmDialog(context, title: 'Log out?', message: 'You can log back in at any time.', confirmLabel: 'Log out');
+    if (!ok || !context.mounted) return;
+    final auth = context.read<AuthProvider>();
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    await auth.signOut();
+  }
+
+  Future<void> _delete(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final pw = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete account?'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('This permanently deletes your profile, posts and collections. Enter your password to confirm.'),
+          const SizedBox(height: 12),
+          TextField(controller: ctrl, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(100, 44), backgroundColor: Theme.of(ctx).colorScheme.error, foregroundColor: Theme.of(ctx).colorScheme.onError),
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (pw == null || pw.isEmpty || !context.mounted) return;
+    final auth = context.read<AuthProvider>();
+    final nav = Navigator.of(context);
+    final err = await auth.deleteAccount(pw);
+    if (err != null && context.mounted) {
+      showSnack(context, err, error: true);
+    } else {
+      nav.popUntil((r) => r.isFirst);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final u = auth.profile;
+    if (u == null) return const Scaffold(body: LoadingView());
+    final t = Theme.of(context);
+
+    Widget header(String s) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+          child: Text(s.toUpperCase(), style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.primary, fontWeight: FontWeight.w800, letterSpacing: 1)),
+        );
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w800))),
+      body: ListView(children: [
+        header('Account'),
+        ListTile(leading: const Icon(Icons.mail_outline), title: const Text('Email'), subtitle: Text(auth.email ?? '-')),
+        ListTile(leading: const Icon(Icons.alternate_email), title: const Text('Username / IGN'), subtitle: Text('@${u.username}')),
+        ListTile(
+          leading: const Icon(Icons.edit_outlined),
+          title: const Text('Edit profile'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen())),
+        ),
+        ListTile(
+          leading: const Icon(Icons.interests_outlined),
+          title: const Text('Your interests'),
+          subtitle: Text(u.interests.isEmpty ? 'None selected' : u.interests.join(', ')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InterestsScreen(editing: true))),
+        ),
+        ListTile(
+          leading: const Icon(Icons.password_outlined),
+          title: const Text('Change password'),
+          subtitle: const Text('We will email you a reset link'),
+          onTap: () async {
+            final err = await auth.resetPassword(auth.email ?? '');
+            if (context.mounted) showSnack(context, err ?? 'Password reset email sent', error: err != null);
+          },
+        ),
+        header('Privacy'),
+        SwitchListTile(
+          secondary: const Icon(Icons.lock_outline),
+          title: const Text('Private by default'),
+          subtitle: const Text('New uploads are visible only to you'),
+          value: u.defaultPrivate,
+          onChanged: (v) => _set(context, {'defaultPrivate': v}),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.person_search_outlined),
+          title: const Text('Appear in people search'),
+          subtitle: const Text('Others can find your profile by name or @username'),
+          value: u.searchable,
+          onChanged: (v) => _set(context, {'searchable': v}),
+        ),
+        header('Notifications'),
+        SwitchListTile(
+          secondary: const Icon(Icons.notifications_active_outlined),
+          title: const Text('Push notifications'),
+          value: u.pushEnabled,
+          onChanged: (v) => _set(context, {'pushEnabled': v}),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.bookmark_outline),
+          title: const Text('When someone saves my image'),
+          value: u.notifyOnSave,
+          onChanged: (v) => _set(context, {'notifyOnSave': v}),
+        ),
+        header('About'),
+        ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: const Text('About Glimpse'),
+          subtitle: const Text('Version 1.0.0'),
+          onTap: () => showAboutDialog(context: context, applicationName: Branding.appName, applicationVersion: '1.0.0', applicationIcon: const GlimpseLogo(size: 48), children: const [Text('Discover, save and share images. Built with Flutter, Firebase and Cloudinary.')]),
+        ),
+        header('Session'),
+        ListTile(leading: const Icon(Icons.logout), title: const Text('Log out'), onTap: () => _logout(context)),
+        ListTile(
+          leading: Icon(Icons.delete_forever_outlined, color: t.colorScheme.error),
+          title: Text('Delete account', style: TextStyle(color: t.colorScheme.error)),
+          onTap: () => _delete(context),
+        ),
+        const SizedBox(height: 32),
+      ]),
+    );
+  }
+}

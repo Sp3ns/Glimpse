@@ -1,0 +1,141 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function userData(uid) { return get(/databases/$(database)/documents/users/$(uid)).data; }
+    function validCategory(c) {
+      return c in ['Travel','Fashion','Food','Art','Photography','Nature','Interior Design'];
+    }
+
+    // ---------- Users ----------
+    match /users/{uid} {
+      // A profile can be opened by id (e.g. from a post). Listing/searching only returns
+      // profiles that left "Appear in search" switched on, plus your own.
+      allow get: if signedIn();
+      allow list: if signedIn()
+        && (resource.data.settings.searchable == true || uid == request.auth.uid);
+
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['username','usernameLower','displayName','displayNameLower',
+             'bio','photoUrl','interests','onboarded','settings','createdAt'])
+        && request.resource.data.username is string
+        && request.resource.data.username.matches('^[a-zA-Z0-9_.]{3,20}$')
+        && request.resource.data.usernameLower == request.resource.data.username.lower()
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == uid
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 50
+        && request.resource.data.displayNameLower == request.resource.data.displayName.lower()
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['displayName','displayNameLower','bio','photoUrl','interests','onboarded','settings'])
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 50
+        && request.resource.data.displayNameLower == request.resource.data.displayName.lower()
+        && request.resource.data.bio.size() <= 160
+        && (request.resource.data.photoUrl == ''
+            || request.resource.data.photoUrl.startsWith('https://res.cloudinary.com/'))
+        && request.resource.data.interests.size() <= 12
+        && request.resource.data.settings.keys()
+             .hasOnly(['pushEnabled','notifyOnSave','defaultPrivate','searchable','themeMode']);
+
+      allow delete: if isOwner(uid);
+
+      match /collections/{cid} {
+        allow read, write: if isOwner(uid);
+        match /items/{postId} { allow read, write: if isOwner(uid); }
+      }
+      match /saved/{postId} { allow read, write: if isOwner(uid); }
+      match /meta/{docId}   { allow read, write: if isOwner(uid); }
+
+      // Private account data (push token). Never readable by other users.
+      match /private/{docId} { allow read, write: if isOwner(uid); }
+
+      match /notifications/{nid} {
+        allow read, update, delete: if isOwner(uid);
+        // Others may only send a "save" notification, attributed to themselves.
+        allow create: if isOwner(uid)
+          || (signedIn()
+              && request.resource.data.fromUid == request.auth.uid
+              && request.resource.data.type == 'save'
+              && request.resource.data.read == false
+              && request.resource.data.title.size() <= 120
+              && request.resource.data.body.size() <= 240);
+      }
+    }
+
+    // ---------- Username uniqueness lock ----------
+    match /usernames/{name} {
+      allow read: if signedIn();
+      // Only claimable together with your own profile document (same transaction).
+      allow create: if signedIn()
+        && name.matches('^[a-z0-9_.]{3,20}$')
+        && request.resource.data.keys().hasOnly(['uid','username','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username is string
+        && request.resource.data.username.lower() == name
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameLower == name;
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // ---------- Posts ----------
+    match /posts/{postId} {
+      // Private posts are readable only by their owner, for single reads and queries alike.
+      allow get: if signedIn() && (resource == null
+        || resource.data.visibility == 'public'
+        || resource.data.ownerId == request.auth.uid);
+
+      allow list: if signedIn() && (resource.data.visibility == 'public'
+        || resource.data.ownerId == request.auth.uid);
+
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerUsername == userData(request.auth.uid).username
+        && request.resource.data.isSample == false
+        && request.resource.data.saveCount == 0
+        && request.resource.data.viewCount == 0
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 3 && request.resource.data.title.size() <= 80
+        && request.resource.data.description.size() <= 500
+        && validCategory(request.resource.data.category)
+        && request.resource.data.visibility in ['public','private']
+        && request.resource.data.imageUrl.startsWith('https://res.cloudinary.com/')
+        && request.resource.data.searchKeywords.size() <= 400;
+
+      allow update: if signedIn() && (
+        // Owner edits content fields only
+        (resource.data.ownerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['title','description','category','visibility','searchKeywords','updatedAt'])
+          && request.resource.data.title.size() >= 3 && request.resource.data.title.size() <= 80
+          && request.resource.data.description.size() <= 500
+          && validCategory(request.resource.data.category)
+          && request.resource.data.visibility in ['public','private']
+          && request.resource.data.searchKeywords.size() <= 400)
+        ||
+        // Anyone signed in may save a public post (+1) ...
+        (resource.data.visibility == 'public'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['saveCount'])
+          && request.resource.data.saveCount >= 0
+          && (request.resource.data.saveCount - resource.data.saveCount) in [-1, 1])
+        ||
+        // ... and un-save any post they saved (-1), even if it has since become private. Never below zero.
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['saveCount'])
+          && request.resource.data.saveCount >= 0
+          && (request.resource.data.saveCount - resource.data.saveCount) == -1)
+        ||
+        // View counter: +1 on public posts
+        (resource.data.visibility == 'public'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewCount'])
+          && (request.resource.data.viewCount - resource.data.viewCount) == 1)
+      );
+
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+  }
+}

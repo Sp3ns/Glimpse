@@ -1,0 +1,15 @@
+{
+  "name": "glimpse-seed",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Development seeding for Glimpse (Firebase Admin SDK). Never ship this or its credentials in the app.",
+  "main": "seed.js",
+  "scripts": {
+    "seed": "node seed.js",
+    "remove": "node seed.js --remove"
+  },
+  "dependencies": {
+    "cloudinary": "^2.5.0",
+    "firebase-admin": "^12.7.0"
+  }
+}

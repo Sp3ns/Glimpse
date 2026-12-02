@@ -1,0 +1,45 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import '../models/app_notification.dart';
+
+class NotificationRepository {
+  final _db = FirebaseFirestore.instance;
+  CollectionReference<Map<String, dynamic>> _col(String uid) =>
+      _db.collection('users').doc(uid).collection('notifications');
+
+  Stream<List<AppNotification>> watch(String uid) => _col(uid)
+      .orderBy('createdAt', descending: true)
+      .limit(50)
+      .snapshots()
+      .map((s) => s.docs.map(AppNotification.fromDoc).toList());
+
+  Future<void> markRead(String uid, String id) => _col(uid).doc(id).update({'read': true});
+
+  Future<void> markAllRead(String uid) async {
+    final s = await _col(uid).where('read', isEqualTo: false).get();
+    final b = _db.batch();
+    for (final d in s.docs) {
+      b.update(d.reference, {'read': true});
+    }
+    await b.commit();
+  }
+
+  Future<void> delete(String uid, String id) => _col(uid).doc(id).delete();
+
+  Future<void> send({
+    required String toUid,
+    required String fromUid,
+    required String type,
+    required String title,
+    required String body,
+    String? postId,
+  }) =>
+      _col(toUid).add({
+        'type': type,
+        'title': title,
+        'body': body,
+        'postId': postId ?? '',
+        'fromUid': fromUid,
+        'read': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+}

@@ -1,0 +1,42 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+class AppUser {
+  const AppUser({
+    required this.uid,
+    required this.username,
+    required this.displayName,
+    this.bio = '',
+    this.photoUrl = '',
+    this.interests = const [],
+    this.onboarded = false,
+    this.pushEnabled = true,
+    this.notifyOnSave = true,
+    this.defaultPrivate = false,
+    this.searchable = true,
+    this.createdAt,
+  });
+
+  final String uid, username, displayName, bio, photoUrl;
+  final List<String> interests;
+  final bool onboarded, pushEnabled, notifyOnSave, defaultPrivate, searchable;
+  final DateTime? createdAt;
+
+  factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data() ?? {};
+    final s = (m['settings'] as Map?)?.cast<String, dynamic>() ?? {};
+    return AppUser(
+      uid: d.id,
+      username: m['username'] as String? ?? '',
+      displayName: m['displayName'] as String? ?? '',
+      bio: m['bio'] as String? ?? '',
+      photoUrl: m['photoUrl'] as String? ?? '',
+      interests: List<String>.from(m['interests'] as List? ?? const []),
+      onboarded: m['onboarded'] as bool? ?? false,
+      pushEnabled: s['pushEnabled'] as bool? ?? true,
+      notifyOnSave: s['notifyOnSave'] as bool? ?? true,
+      defaultPrivate: s['defaultPrivate'] as bool? ?? false,
+      searchable: s['searchable'] as bool? ?? true,
+      createdAt: (m['createdAt'] as Timestamp?)?.toDate(),
+    );
+  }
+}
