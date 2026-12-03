@@ -2,26 +2,50 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../models/app_user.dart';
+import '../repositories/collection_repository.dart';
 import '../repositories/user_repository.dart';
 import '../services/auth_service.dart';
 import '../services/messaging_service.dart';
 
+enum GoogleOutcome { signedIn, cancelled, needsLink, error }
+
+class GoogleResult {
+  const GoogleResult(this.outcome, {this.message, this.email});
+  final GoogleOutcome outcome;
+  final String? message, email;
+}
+
+/// Outcome of creating an account. [fixDetails] means the username or email must be changed (back to step 1).
+class RegisterResult {
+  const RegisterResult.ok()
+      : error = null,
+        fixDetails = false;
+  const RegisterResult.failed(this.error, {this.fixDetails = false});
+  final String? error;
+  final bool fixDetails;
+  bool get ok => error == null;
+}
+
 class AuthProvider extends ChangeNotifier {
-  AuthProvider(this._auth, this._users, this._messaging) {
+  AuthProvider(this._auth, this._users, this._messaging, this._collections) {
     _authSub = _auth.authState.listen(_onAuth);
   }
 
   final AuthService _auth;
   final UserRepository _users;
   final MessagingService _messaging;
+  final CollectionRepository _collections;
   StreamSubscription<User?>? _authSub;
   StreamSubscription<AppUser?>? _profileSub;
+  AuthCredential? _pendingCredential; // Google credential waiting to be linked to an existing account
 
   User? firebaseUser;
   AppUser? profile;
-  bool initialised = false, profileChecked = false, busy = false;
+  bool initialised = false, profileChecked = false, profileError = false, busy = false;
 
   String? get email => _auth.email;
+  bool get usesGoogleOnly => _auth.usesGoogleOnly;
+  bool get needsEmailVerification => firebaseUser != null && _auth.needsEmailVerification;
   AppUser? get readyUser =>
       (firebaseUser != null && profile != null && profile!.onboarded) ? profile : null;
 
@@ -30,62 +54,176 @@ class AuthProvider extends ChangeNotifier {
     firebaseUser = u;
     profile = null;
     profileChecked = false;
+    profileError = false;
     initialised = true;
     if (u != null) {
-      _profileSub = _users.watchUser(u.uid).listen((p) {
-        profile = p;
-        profileChecked = true;
-        if (p != null && p.onboarded) _messaging.init(p.uid);
-        notifyListeners();
-      }, onError: (_) {
-        profileChecked = true;
-        notifyListeners();
-      });
+      _watchProfile(u.uid);
     }
     notifyListeners();
   }
 
-  /// All actions return an error message, or null on success.
+  void _watchProfile(String uid) {
+    _profileSub?.cancel();
+    _profileSub = _users.watchUser(uid).listen((p) {
+      profile = p;
+      profileChecked = true;
+      profileError = false;
+      if (p != null && p.onboarded) _messaging.init(p.uid);
+      notifyListeners();
+    }, onError: (_) {
+      profileChecked = true;
+      profileError = true;
+      notifyListeners();
+    });
+  }
+
+  /// Re-subscribes to the profile (used by the "Try again" button).
+  void retryProfile() {
+    final u = firebaseUser;
+    if (u == null) return;
+    profileChecked = false;
+    profileError = false;
+    notifyListeners();
+    _watchProfile(u.uid);
+  }
+
+  String _fail(Object e, String fallback) {
+    if (e is FirebaseAuthException) return AuthService.message(e);
+    return fallback;
+  }
+
+  // ---------------------------------------------------------------- Login
+
+  /// Email + password. Returns an error message, or null on success.
   Future<String?> signIn(String email, String password) async {
     try {
-      await _auth.signIn(email, password);
+      await _auth.signIn(email.trim(), password);
       return null;
-    } on FirebaseAuthException catch (e) {
-      return AuthService.message(e);
-    } catch (_) {
-      return 'Could not sign in. Please try again.';
+    } catch (e) {
+      return _fail(e, 'Could not sign in. Please try again.');
     }
   }
 
-  Future<String?> register({
+  Future<GoogleResult> signInWithGoogle() async {
+    try {
+      await _auth.signInWithGoogle();
+      return const GoogleResult(GoogleOutcome.signedIn);
+    } on FirebaseAuthException catch (e) {
+      if (AuthService.isCancelled(e)) return const GoogleResult(GoogleOutcome.cancelled);
+      if (e.code == 'account-exists-with-different-credential' && e.credential != null) {
+        _pendingCredential = e.credential;
+        return GoogleResult(GoogleOutcome.needsLink, email: e.email);
+      }
+      return GoogleResult(GoogleOutcome.error, message: AuthService.message(e));
+    } catch (_) {
+      return const GoogleResult(GoogleOutcome.error, message: 'Google sign-in failed. Please try again.');
+    }
+  }
+
+  bool get hasPendingGoogleLink => _pendingCredential != null;
+
+  /// Existing email/password account + Google with the same email: verify the password, then link Google.
+  Future<String?> linkPendingGoogle({required String email, required String password}) async {
+    final cred = _pendingCredential;
+    if (cred == null) return 'Nothing to link. Please try Google sign-in again.';
+    try {
+      await _auth.signIn(email, password);
+      await _auth.linkCredential(cred);
+      _pendingCredential = null;
+      return null;
+    } catch (e) {
+      return _fail(e, 'Could not link your Google account.');
+    }
+  }
+
+  void cancelPendingGoogleLink() => _pendingCredential = null;
+
+  // --------------------------------------------------------- Registration
+
+  /// Creates the Firebase account, then the profile (which reserves the unique username in one transaction).
+  /// If the username turns out to be taken, the half-created account is removed again.
+  Future<RegisterResult> register({
+    required String displayName,
+    required String username,
     required String email,
     required String password,
-    required String username,
-    required String displayName,
   }) async {
     busy = true;
     notifyListeners();
     try {
       final cred = await _auth.register(email, password);
       try {
-        await _users.createProfile(uid: cred.user!.uid, username: username.trim(), displayName: displayName);
+        await _users.createProfile(uid: cred.user!.uid, username: username.trim(), displayName: displayName.trim());
       } on UsernameTakenException {
-        await cred.user!.delete();
-        return 'That username is already taken. Please choose another.';
+        await _auth.deleteCurrentUser();
+        return const RegisterResult.failed('That username is already taken. Please choose another.', fixDetails: true);
       } catch (_) {
-        await cred.user!.delete();
-        return 'Could not create your profile. Check your connection and try again.';
+        await _auth.deleteCurrentUser().catchError((_) {});
+        return const RegisterResult.failed('Could not create your profile. Check your connection and try again.');
       }
-      return null;
+      try {
+        await _auth.sendVerificationEmail();
+      } catch (_) {/* the verification screen has a "Resend" button */}
+      return const RegisterResult.ok();
     } on FirebaseAuthException catch (e) {
-      return AuthService.message(e);
+      return RegisterResult.failed(AuthService.message(e), fixDetails: e.code == 'email-already-in-use' || e.code == 'invalid-email');
     } catch (_) {
-      return 'Could not create your account. Please try again.';
+      return const RegisterResult.failed('Could not create your account. Please try again.');
     } finally {
       busy = false;
       notifyListeners();
     }
   }
+
+  /// First-time Google users choose a unique username; the profile is created in a single transaction.
+  Future<String?> completeProfile({required String username, required String displayName}) async {
+    final uid = firebaseUser?.uid;
+    if (uid == null) return 'Please sign in again.';
+    try {
+      await _users.createProfile(uid: uid, username: username.trim(), displayName: displayName.trim());
+      return null;
+    } on UsernameTakenException {
+      return 'That username is already taken. Please choose another.';
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        // The profile may already exist (e.g. a second tap): reload it instead of showing an error.
+        retryProfile();
+        return null;
+      }
+      return 'Could not save your profile. Check your connection and try again.';
+    } catch (_) {
+      return 'Could not save your profile. Please try again.';
+    }
+  }
+
+  Future<bool> isUsernameAvailable(String username) => _users.isUsernameAvailable(username);
+
+  // ------------------------------------------------------ Email verification
+
+  Future<String?> resendVerificationEmail() async {
+    try {
+      await _auth.sendVerificationEmail();
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return AuthService.message(e);
+    } catch (_) {
+      return 'Could not send the email. Please try again.';
+    }
+  }
+
+  /// Re-checks with Firebase whether the user has opened the verification link. Returns true when verified.
+  Future<bool> refreshVerification() async {
+    try {
+      final u = await _auth.reloadUser();
+      firebaseUser = u;
+      notifyListeners();
+      return !_auth.needsEmailVerification;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ------------------------------------------------------------------ Misc
 
   Future<String?> resetPassword(String email) async {
     try {
@@ -105,8 +243,14 @@ class AuthProvider extends ChangeNotifier {
 
   Future<String?> saveInterests(List<String> interests) => _run(() => _users.setInterests(profile!.uid, interests));
 
-  Future<String?> updateProfile({required String displayName, required String bio, String? photoUrl}) =>
-      _run(() => _users.updateProfile(profile!.uid, displayName: displayName, bio: bio, photoUrl: photoUrl));
+  Future<String?> updateProfile({
+    required String displayName,
+    required String bio,
+    String? photoUrl,
+    String? photoPublicId,
+  }) =>
+      _run(() => _users.updateProfile(profile!.uid,
+          displayName: displayName, bio: bio, photoUrl: photoUrl, photoPublicId: photoPublicId));
 
   Future<String?> updateSettings(Map<String, Object?> changes) =>
       _run(() => _users.updateSettings(profile!.uid, changes));
@@ -120,20 +264,25 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<String?> deleteAccount(String password) async {
+  /// Re-verifies the user (password, or Google for Google-only accounts), deletes their data from Firestore,
+  /// then deletes the sign-in account. Every step can be repeated, so a failed attempt can simply be retried.
+  Future<String?> deleteAccount({String? password}) async {
     busy = true;
     notifyListeners();
     try {
-      await _auth.reauthenticate(password); // verify before deleting anything
+      if (_auth.usesGoogleOnly) {
+        await _auth.reauthenticateWithGoogle();
+      } else {
+        await _auth.reauthenticate(password ?? '');
+      }
       final uid = firebaseUser!.uid;
+      await _collections.removeAllSaves(uid);
       await _users.deleteAllData(uid);
       await _messaging.clear(uid);
       await _auth.deleteCurrentUser();
       return null;
-    } on FirebaseAuthException catch (e) {
-      return AuthService.message(e);
-    } catch (_) {
-      return 'Could not delete the account. Please try again.';
+    } catch (e) {
+      return _fail(e, 'Could not delete the account. Please try again.');
     } finally {
       busy = false;
       notifyListeners();

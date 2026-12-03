@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import '../../core/utils/helpers.dart';
 import '../../providers/notifications_provider.dart';
 import '../../widgets/common.dart';
-import '../detail/post_detail_screen.dart';
+import 'notification_router.dart';
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
@@ -23,7 +23,7 @@ class NotificationsScreen extends StatelessWidget {
           : np.error != null
               ? ErrorView(message: np.error!)
               : np.items.isEmpty
-                  ? const EmptyState(icon: Icons.notifications_none, title: 'All caught up', message: 'You will see saves of your images and account updates here.')
+                  ? const EmptyState(icon: Icons.notifications_none, title: 'All caught up', message: 'You will see new followers, saves of your images and account updates here.')
                   : ListView.separated(
                       itemCount: np.items.length,
                       separatorBuilder: (_, __) => const Divider(height: 1),
@@ -43,16 +43,21 @@ class NotificationsScreen extends StatelessWidget {
                             tileColor: n.read ? null : t.colorScheme.primaryContainer.withValues(alpha: 0.35),
                             leading: CircleAvatar(
                               backgroundColor: t.colorScheme.primaryContainer,
-                              child: Icon(n.type == 'save' ? Icons.bookmark : Icons.waving_hand_outlined, color: t.colorScheme.onPrimaryContainer),
+                              child: Icon(
+                                n.type == 'save'
+                                    ? Icons.bookmark
+                                    : n.type == 'follow'
+                                        ? Icons.person_add_alt_1
+                                        : Icons.waving_hand_outlined,
+                                color: t.colorScheme.onPrimaryContainer,
+                              ),
                             ),
                             title: Text(n.title, style: TextStyle(fontWeight: n.read ? FontWeight.w500 : FontWeight.w800)),
                             subtitle: Text('${n.body}\n${timeAgo(n.createdAt)}'),
                             isThreeLine: true,
                             onTap: () {
                               np.markRead(n.id);
-                              if (n.postId != null) {
-                                Navigator.of(c).push(MaterialPageRoute(builder: (_) => PostDetailScreen(postId: n.postId!)));
-                              }
+                              openNotificationTarget(type: n.type, postId: n.postId, fromUid: n.fromUid, navigator: Navigator.of(c));
                             },
                           ),
                         );

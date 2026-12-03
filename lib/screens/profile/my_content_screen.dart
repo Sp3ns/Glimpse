@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/utils/helpers.dart';
@@ -63,11 +62,7 @@ class MyContentScreen extends StatelessWidget {
                     SizedBox(
                       width: 96,
                       height: 96,
-                      child: CachedNetworkImage(
-                        imageUrl: p.thumb(300),
-                        fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) => const ImageUnavailable(),
-                      ),
+                      child: AppNetworkImage(url: p.thumb(300), fit: BoxFit.cover),
                     ),
                     Expanded(
                       child: Padding(

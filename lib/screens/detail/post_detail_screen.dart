@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme.dart';
 import 'package:provider/provider.dart';
@@ -14,6 +13,7 @@ import '../../repositories/user_repository.dart';
 import '../../services/share_service.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dialogs.dart';
+import '../../widgets/follow_button.dart';
 import '../../widgets/post_widgets.dart';
 import '../collections/save_sheet.dart';
 import '../profile/edit_post_screen.dart';
@@ -172,7 +172,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                     leading: UserAvatar(url: u?.photoUrl ?? '', name: u?.displayName ?? post.ownerUsername),
                     title: Text(u?.displayName ?? '@${post.ownerUsername}', style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text('@${post.ownerUsername} • ${timeAgo(post.createdAt)}'),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: u == null ? const Icon(Icons.chevron_right) : FollowButton(target: u, compact: true),
                     onTap: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => ProfileScreen(userId: post.ownerId))),
                   );
                 },
@@ -287,11 +287,10 @@ class _FullScreenImage extends StatelessWidget {
         body: Center(
           child: InteractiveViewer(
             maxScale: 5,
-            child: CachedNetworkImage(
-              imageUrl: post.imageUrl,
+            child: AppNetworkImage(
+              url: post.imageUrl,
               fit: BoxFit.contain,
-              placeholder: (c, _) => const CircularProgressIndicator(),
-              errorWidget: (c, _, __) => const ImageUnavailable(),
+              placeholder: const Center(child: CircularProgressIndicator()),
             ),
           ),
         ),

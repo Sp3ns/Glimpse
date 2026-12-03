@@ -20,7 +20,19 @@ class UserRepository {
     }
   }
 
-  /// Creates the profile, reserves the unique username, a default collection and a welcome notification atomically.
+  /// The usernames collection is readable by signed-in users, so availability can be checked live.
+  Future<bool> isUsernameAvailable(String username) async {
+    final lower = username.trim().toLowerCase();
+    if (lower.isEmpty) return false;
+    try {
+      return !(await _db.collection('usernames').doc(lower).get()).exists;
+    } on FirebaseException {
+      return true; // the transaction in createProfile makes the final decision
+    }
+  }
+
+  /// Creates the profile, reserves the unique username, the default collection and a welcome notification
+  /// in ONE transaction, so a username can never be claimed twice.
   Future<void> createProfile({
     required String uid,
     required String username,
@@ -40,11 +52,13 @@ class UserRepository {
         'displayNameLower': displayName.trim().toLowerCase(),
         'bio': '',
         'photoUrl': '',
+        'photoPublicId': '',
         'interests': <String>[],
         'onboarded': false,
         'settings': {
           'pushEnabled': true,
           'notifyOnSave': true,
+          'notifyOnFollow': true,
           'defaultPrivate': false,
           'searchable': true,
         },
@@ -56,10 +70,11 @@ class UserRepository {
         'coverUrl': '',
         'createdAt': FieldValue.serverTimestamp(),
       });
-      tx.set(userRef.collection('notifications').doc(), {
+      tx.set(userRef.collection('notifications').doc('welcome'), {
         'type': 'welcome',
         'title': 'Welcome to Glimpse',
         'body': 'Discover images, save them to collections and share your own.',
+        'postId': '',
         'fromUid': uid,
         'read': false,
         'createdAt': FieldValue.serverTimestamp(),
@@ -67,12 +82,14 @@ class UserRepository {
     });
   }
 
-  Future<void> updateProfile(String uid, {required String displayName, required String bio, String? photoUrl}) =>
+  Future<void> updateProfile(String uid,
+          {required String displayName, required String bio, String? photoUrl, String? photoPublicId}) =>
       _users.doc(uid).update({
         'displayName': displayName.trim(),
         'displayNameLower': displayName.trim().toLowerCase(),
         'bio': bio.trim(),
         if (photoUrl != null) 'photoUrl': photoUrl,
+        if (photoPublicId != null) 'photoPublicId': photoPublicId,
       });
 
   Future<void> setInterests(String uid, List<String> interests) =>
@@ -82,7 +99,7 @@ class UserRepository {
   Future<void> updateSettings(String uid, Map<String, Object?> changes) =>
       _users.doc(uid).update({for (final e in changes.entries) 'settings.${e.key}': e.value});
 
-  // The push token lives in a private sub-document that only its owner (and the Cloud Function) can read.
+  // The push token lives in a private sub-document that only its owner can read.
   DocumentReference<Map<String, dynamic>> _pushDoc(String uid) => _users.doc(uid).collection('private').doc('push');
 
   Future<void> setFcmToken(String uid, String token) =>
@@ -126,22 +143,43 @@ class UserRepository {
     }
   }
 
-  /// Deletes only the user's own data. Other users' saved references to the user's posts are left alone.
+  /// Deletes the user's own data and removes their follow relationships on both sides.
+  /// Other users' saved references to the user's posts are left alone (the app shows "no longer available").
+  /// Safe to run again if an earlier attempt stopped half-way.
   Future<void> deleteAllData(String uid) async {
     final u = _users.doc(uid);
+
+    // Follow graph: remove my edge and the matching edge stored under the other account.
+    final following = await u.collection('following').get();
+    for (final d in following.docs) {
+      final b = _db.batch();
+      b.delete(d.reference);
+      b.delete(_users.doc(d.id).collection('followers').doc(uid));
+      b.delete(_users.doc(d.id).collection('notifications').doc('follow_$uid'));
+      await b.commit();
+    }
+    final followers = await u.collection('followers').get();
+    for (final d in followers.docs) {
+      final b = _db.batch();
+      b.delete(d.reference);
+      b.delete(_users.doc(d.id).collection('following').doc(uid));
+      await b.commit();
+    }
+
     await _deleteAll(_db.collection('posts').where('ownerId', isEqualTo: uid));
     final cols = await u.collection('collections').get();
     for (final c in cols.docs) {
       await _deleteAll(c.reference.collection('items'));
       await c.reference.delete();
     }
-    await _deleteAll(u.collection('saved'));
     await _deleteAll(u.collection('meta'));
     await _deleteAll(u.collection('private'));
     await _deleteAll(u.collection('notifications'));
-    final me = await u.get();
-    final lower = me.data()?['usernameLower'] as String?;
     await u.delete();
-    if (lower != null) await _db.collection('usernames').doc(lower).delete();
+    // Free the username by looking the reservation up by owner (works even if the profile is already gone).
+    final names = await _db.collection('usernames').where('uid', isEqualTo: uid).get();
+    for (final n in names.docs) {
+      await n.reference.delete();
+    }
   }
 }

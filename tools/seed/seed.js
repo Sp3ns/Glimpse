@@ -152,21 +152,25 @@ async function seed() {
     const avatar = await imageFor(`https://picsum.photos/id/${u.avatar}/400/400`, `demo_${lower(u.username)}_avatar`, 'glimpse/avatars');
 
     await nameRef.set({ uid, username: u.username, createdAt: FieldValue.serverTimestamp() });
-    await db.doc(`users/${uid}`).set({
+    const userRefDoc = db.doc(`users/${uid}`);
+    const userExists = (await userRefDoc.get()).exists;
+    await userRefDoc.set({
       username: u.username,
       usernameLower: lower(u.username),
       displayName: u.displayName,
       displayNameLower: lower(u.displayName),
       bio: u.bio,
       photoUrl: avatar.url,
+      photoPublicId: avatar.publicId || '',
       interests: u.interests,
       onboarded: true,
       isDemo: true,
       settings: {
-        pushEnabled: true, notifyOnSave: true, defaultPrivate: false,
+        pushEnabled: true, notifyOnSave: true, notifyOnFollow: true, defaultPrivate: false,
         searchable: u.searchable !== false,
       },
-      createdAt: FieldValue.serverTimestamp(),
+      // createdAt is only set once, so re-running the seed never changes it.
+      ...(userExists ? {} : { createdAt: FieldValue.serverTimestamp() }),
     }, { merge: true });
     await db.doc(`users/${uid}/collections/favorites`).set(
       { name: 'Favorites', itemCount: 0, coverUrl: '', createdAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -206,17 +210,18 @@ async function seed() {
 
   for (const c of created) {
     for (const p of c.posts) {
+      const existingPost = (await db.doc(`posts/${p.id}`).get()).exists;
       await db.doc(`posts/${p.id}`).set({
         ownerId: p.ownerId, ownerUsername: p.ownerUsername, title: p.title, description: p.description,
         category: p.category, imageUrl: p.imageUrl, cloudinaryPublicId: p.cloudinaryPublicId,
         width: p.width, height: p.height,
         isSample: true, // shown with a small "Sample" badge so demo content is easy to tell apart
         visibility: p.visibility,
-        saveCount: p.visibility === 'public' ? (saves.get(p.id) || 0) : 0,
-        viewCount: 0,
+        // counters are set only when the post is first created
+        ...(existingPost ? {} : { saveCount: p.visibility === 'public' ? (saves.get(p.id) || 0) : 0, viewCount: 0 }),
         searchKeywords: buildSearchKeywords(p.title, p.category, p.ownerUsername),
         createdAt: p.createdAt, updatedAt: FieldValue.serverTimestamp(),
-      });
+      }, { merge: true });
     }
   }
   for (const { saver, target } of plan) {
@@ -225,7 +230,7 @@ async function seed() {
       { postId: target.id, category: target.category, savedAt: FieldValue.serverTimestamp() });
     await db.doc(`${base}/saved/${target.id}`).set({
       postId: target.id, category: target.category, ownerId: target.ownerId,
-      collectionIds: ['favorites'], savedAt: FieldValue.serverTimestamp(),
+      collectionIds: ['favorites'], counted: true, savedAt: FieldValue.serverTimestamp(),
     });
     await db.doc(`${base}/collections/favorites`).set(
       { itemCount: 1, coverUrl: target.imageUrl }, { merge: true });
@@ -233,6 +238,25 @@ async function seed() {
       type: 'save', title: 'Your image was saved', body: `@${saver.def.username} saved "${target.title}"`,
       fromUid: saver.uid, postId: target.id, read: false, createdAt: FieldValue.serverTimestamp(),
     });
+  }
+
+  // Demo follow graph: each demo user follows the next two demo users (idempotent).
+  for (let i = 0; i < created.length; i++) {
+    for (const step of [1, 2]) {
+      const a = created[i];
+      const b = created[(i + step) % created.length];
+      if (!b || a.uid === b.uid) continue;
+      const followingRef = db.doc(`users/${a.uid}/following/${b.uid}`);
+      if ((await followingRef.get()).exists) continue;
+      const batch = db.batch();
+      batch.set(followingRef, { uid: b.uid, createdAt: FieldValue.serverTimestamp() });
+      batch.set(db.doc(`users/${b.uid}/followers/${a.uid}`), { uid: a.uid, createdAt: FieldValue.serverTimestamp() });
+      batch.set(db.doc(`users/${b.uid}/notifications/follow_${a.uid}`), {
+        type: 'follow', title: 'New follower', body: `@${a.def.username} started following you`,
+        fromUid: a.uid, postId: '', read: false, createdAt: FieldValue.serverTimestamp(),
+      });
+      await batch.commit();
+    }
   }
 
   console.log('\nDone. Demo password:', PASSWORD);

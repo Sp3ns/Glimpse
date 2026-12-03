@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter/material.dart';
 import '../core/constants.dart';
 import '../models/post.dart';
@@ -74,7 +75,11 @@ class UserAvatar extends StatelessWidget {
     return CircleAvatar(
       radius: radius,
       backgroundColor: s.primaryContainer,
-      foregroundImage: url.isEmpty ? null : CachedNetworkImageProvider(url),
+      foregroundImage: url.isEmpty
+          ? null
+          : (kIsWeb
+              ? NetworkImage(url, webHtmlElementStrategy: WebHtmlElementStrategy.prefer) as ImageProvider
+              : CachedNetworkImageProvider(url)),
       child: Text(initial, style: TextStyle(color: s.onPrimaryContainer, fontWeight: FontWeight.w700, fontSize: radius * 0.8)),
     );
   }
@@ -104,16 +109,21 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
-void showSnack(BuildContext context, String message, {bool error = false}) {
+void showSnack(BuildContext context, String message,
+    {bool error = false, String? actionLabel, VoidCallback? onAction}) {
   final s = Theme.of(context).colorScheme;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
+      duration: Duration(seconds: actionLabel == null ? 4 : 7),
       content: Row(children: [
         Icon(error ? Icons.error_outline : Icons.check_circle_outline, color: error ? s.error : s.primaryContainer),
         const SizedBox(width: 12),
         Expanded(child: Text(message, style: TextStyle(color: s.onInverseSurface))),
       ]),
+      action: actionLabel == null
+          ? null
+          : SnackBarAction(label: actionLabel, textColor: s.primaryContainer, onPressed: onAction ?? () {}),
     ));
 }
 
@@ -181,11 +191,43 @@ class PostImage extends StatelessWidget {
   final int width;
   final BoxFit fit;
   @override
-  Widget build(BuildContext context) => CachedNetworkImage(
-        imageUrl: post.thumb(width),
+  Widget build(BuildContext context) => AppNetworkImage(url: post.thumb(width), fit: fit);
+}
+
+
+/// Network image that works on Web and mobile.
+/// Web: uses a plain HTML <img> element, which keeps working when the image host sends no CORS headers
+/// (the canvas-based loader would fail with "Image unavailable"). Mobile: cached_network_image.
+class AppNetworkImage extends StatelessWidget {
+  const AppNetworkImage({super.key, required this.url, this.fit = BoxFit.cover, this.placeholder, this.error});
+  final String url;
+  final BoxFit fit;
+  final Widget? placeholder;
+  final Widget? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest);
+    final ph = placeholder ?? bg;
+    final err = error ?? const ImageUnavailable();
+    if (kIsWeb) {
+      return Image.network(
+        url,
         fit: fit,
-        fadeInDuration: const Duration(milliseconds: 200),
-        placeholder: (c, _) => ColoredBox(color: Theme.of(c).colorScheme.surfaceContainerHighest),
-        errorWidget: (c, _, __) => const ImageUnavailable(),
+        webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+        loadingBuilder: (c, child, progress) => progress == null ? child : ph,
+        errorBuilder: (c, e, st) {
+          debugPrint('Image failed to load: $url ($e)');
+          return err;
+        },
       );
+    }
+    return CachedNetworkImage(
+      imageUrl: url,
+      fit: fit,
+      fadeInDuration: const Duration(milliseconds: 200),
+      placeholder: (c, _) => ph,
+      errorWidget: (c, _, __) => err,
+    );
+  }
 }

@@ -20,6 +20,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final _name = TextEditingController(text: context.read<AuthProvider>().profile!.displayName);
   late final _bio = TextEditingController(text: context.read<AuthProvider>().profile!.bio);
   String? _newPhotoUrl;
+  String? _newPhotoPublicId;
   bool _uploading = false, _saving = false;
   double _progress = 0;
 
@@ -52,12 +53,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       });
       final res = await context.read<CloudinaryService>().uploadBytes(bytes,
           filename: x.name.isEmpty ? 'avatar.jpg' : x.name,
-          folder: AppConfig.avatarsFolder,
+          uid: context.read<AuthProvider>().profile!.uid,
+          kind: UploadKind.avatar,
           onProgress: (p) {
             if (mounted) setState(() => _progress = p);
           });
       if (!mounted) return;
-      setState(() => _newPhotoUrl = res.url);
+      setState(() {
+        _newPhotoUrl = res.url;
+        _newPhotoPublicId = res.publicId;
+      });
     } on UploadException catch (e) {
       if (mounted) showSnack(context, e.message, error: true);
     } catch (_) {
@@ -70,7 +75,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     setState(() => _saving = true);
-    final err = await context.read<AuthProvider>().updateProfile(displayName: _name.text, bio: _bio.text, photoUrl: _newPhotoUrl);
+    final err = await context.read<AuthProvider>().updateProfile(
+          displayName: _name.text,
+          bio: _bio.text,
+          photoUrl: _newPhotoUrl,
+          photoPublicId: _newPhotoPublicId,
+        );
     if (!mounted) return;
     if (err != null) {
       setState(() => _saving = false);

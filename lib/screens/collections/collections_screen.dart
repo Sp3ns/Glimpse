@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/utils/validators.dart';
@@ -109,11 +108,10 @@ class _CollectionCard extends StatelessWidget {
                 width: double.infinity,
                 child: collection.coverUrl.isEmpty
                     ? ColoredBox(color: t.colorScheme.surfaceContainerHighest, child: Icon(Icons.collections_outlined, size: 40, color: t.colorScheme.outline))
-                    : CachedNetworkImage(
-                        imageUrl: collection.coverUrl,
+                    : AppNetworkImage(
+                        url: collection.coverUrl,
                         fit: BoxFit.cover,
-                        placeholder: (c, _) => ColoredBox(color: t.colorScheme.surfaceContainerHighest),
-                        errorWidget: (c, _, __) => ColoredBox(color: t.colorScheme.surfaceContainerHighest, child: Icon(Icons.collections_outlined, color: t.colorScheme.outline)),
+                        error: ColoredBox(color: t.colorScheme.surfaceContainerHighest, child: Icon(Icons.collections_outlined, color: t.colorScheme.outline)),
                       ),
               ),
             ),

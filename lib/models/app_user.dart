@@ -7,18 +7,20 @@ class AppUser {
     required this.displayName,
     this.bio = '',
     this.photoUrl = '',
+    this.photoPublicId = '',
     this.interests = const [],
     this.onboarded = false,
     this.pushEnabled = true,
     this.notifyOnSave = true,
+    this.notifyOnFollow = true,
     this.defaultPrivate = false,
     this.searchable = true,
     this.createdAt,
   });
 
-  final String uid, username, displayName, bio, photoUrl;
+  final String uid, username, displayName, bio, photoUrl, photoPublicId;
   final List<String> interests;
-  final bool onboarded, pushEnabled, notifyOnSave, defaultPrivate, searchable;
+  final bool onboarded, pushEnabled, notifyOnSave, notifyOnFollow, defaultPrivate, searchable;
   final DateTime? createdAt;
 
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
@@ -30,10 +32,12 @@ class AppUser {
       displayName: m['displayName'] as String? ?? '',
       bio: m['bio'] as String? ?? '',
       photoUrl: m['photoUrl'] as String? ?? '',
+      photoPublicId: m['photoPublicId'] as String? ?? '',
       interests: List<String>.from(m['interests'] as List? ?? const []),
       onboarded: m['onboarded'] as bool? ?? false,
       pushEnabled: s['pushEnabled'] as bool? ?? true,
       notifyOnSave: s['notifyOnSave'] as bool? ?? true,
+      notifyOnFollow: s['notifyOnFollow'] as bool? ?? true,
       defaultPrivate: s['defaultPrivate'] as bool? ?? false,
       searchable: s['searchable'] as bool? ?? true,
       createdAt: (m['createdAt'] as Timestamp?)?.toDate(),

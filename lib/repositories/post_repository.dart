@@ -135,14 +135,44 @@ class PostRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-  /// Deletes only the post document. The Cloud Function removes the Cloudinary asset.
-  /// Other users' saved references are intentionally untouched.
+  /// Deletes only the post document. Other users' saved references are intentionally untouched.
+  /// (The Cloudinary image stays in your Cloudinary library: deleting it needs the API secret, which must never
+  /// be in the app. Remove unused images from the Cloudinary console if you want.)
   Future<void> delete(String id) => _col.doc(id).delete();
 
+  /// One document per (post, viewer), written together with a single +1 on viewCount. The security rules only
+  /// accept the +1 while that viewer's document is being created, so each viewer counts once and the counter
+  /// cannot be bumped any other way.
   Future<void> registerView(Post p, String uid) async {
     if (p.ownerId == uid || !p.isPublic || !_viewedThisSession.add(p.id)) return;
     try {
-      await _col.doc(p.id).update({'viewCount': FieldValue.increment(1)});
-    } catch (_) {}
+      final postRef = _col.doc(p.id);
+      final viewRef = postRef.collection('views').doc(uid);
+      final batch = _db.batch();
+      batch.set(viewRef, {'at': FieldValue.serverTimestamp()});
+      batch.update(postRef, {'viewCount': FieldValue.increment(1)});
+      await batch.commit();
+    } catch (_) {/* already counted for this viewer, or offline */}
+  }
+
+  /// Accurate post count without downloading documents (Firestore aggregate query).
+  Future<int> countByOwner(String uid, {bool publicOnly = true}) async {
+    var q = _col.where('ownerId', isEqualTo: uid);
+    if (publicOnly) q = q.where('visibility', isEqualTo: 'public');
+    final s = await q.count().get();
+    return s.count ?? 0;
+  }
+
+  /// One page of PUBLIC posts by any of [ownerIds] (max 30 ids per Firestore `whereIn`), newest first.
+  /// Private posts are excluded by the query itself and by the security rules.
+  Future<PostPage> fetchPublicByOwners(List<String> ownerIds, {Snap? after, int limit = 20}) async {
+    var q = _col
+        .where('ownerId', whereIn: ownerIds)
+        .where('visibility', isEqualTo: 'public')
+        .orderBy('createdAt', descending: true)
+        .limit(limit);
+    if (after != null) q = q.startAfterDocument(after);
+    final s = await q.get();
+    return PostPage(s.docs.map(Post.fromDoc).toList(), s.docs.isEmpty ? after : s.docs.last, s.docs.length == limit);
   }
 }

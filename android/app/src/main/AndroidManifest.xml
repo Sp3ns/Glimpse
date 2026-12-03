@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required in RELEASE builds (the debug manifest adds it only for debug/profile). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Android 13+ runtime permission used by Firebase Cloud Messaging. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
-        android:label="glipmse"
+        android:label="Glimpse"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

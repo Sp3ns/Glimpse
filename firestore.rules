@@ -2,24 +2,60 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // FREE-PLAN DESIGN: there is no server, so every rule below is what stops a user from tampering with data.
+    // Counters can only change together with the document that justifies them (a saved post, a view),
+    // follow relationships are written as a mirrored pair by the follower only, and notifications can only be
+    // sent by their sender about an action that really happened in the same write.
+    // (Cloudinary cloud name used to validate image URLs: e8tsvraj)
+
     function signedIn() { return request.auth != null; }
     function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
-    function userData(uid) { return get(/databases/$(database)/documents/users/$(uid)).data; }
+    function userDoc(uid) { return get(/databases/$(database)/documents/users/$(uid)); }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function postData(id) { return get(/databases/$(database)/documents/posts/$(id)).data; }
+    function canSeePost(id) {
+      return exists(/databases/$(database)/documents/posts/$(id))
+        && (postData(id).visibility == 'public' || postData(id).ownerId == request.auth.uid);
+    }
     function validCategory(c) {
       return c in ['Travel','Fashion','Food','Art','Photography','Nature','Interior Design'];
+    }
+    function mySavedDoc(postId) {
+      return /databases/$(database)/documents/users/$(request.auth.uid)/saved/$(postId);
+    }
+    function myViewDoc(postId) {
+      return /databases/$(database)/documents/posts/$(postId)/views/$(request.auth.uid);
+    }
+
+    // A notification written by ANOTHER user ("X followed you", "X saved your image") into `uid`'s inbox.
+    // It must be attributed to the sender, start unread, and be accompanied by the action that causes it.
+    function senderNotification(uid) {
+      return signedIn() && request.auth.uid != uid
+        && request.resource.data.keys().hasOnly(['type','title','body','postId','fromUid','read','createdAt'])
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.read == false
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.title is string && request.resource.data.title.size() <= 120
+        && request.resource.data.body is string && request.resource.data.body.size() <= 240
+        && request.resource.data.postId is string
+        && ((request.resource.data.type == 'follow'
+              && existsAfter(/databases/$(database)/documents/users/$(uid)/followers/$(request.auth.uid)))
+            || (request.resource.data.type == 'save'
+              && existsAfter(mySavedDoc(request.resource.data.postId))));
     }
 
     // ---------- Users ----------
     match /users/{uid} {
-      // A profile can be opened by id (e.g. from a post). Listing/searching only returns
-      // profiles that left "Appear in search" switched on, plus your own.
+      // A profile can be opened by id. Listing/searching returns only profiles that kept
+      // "Appear in search" on, plus your own.
       allow get: if signedIn();
       allow list: if signedIn()
         && (resource.data.settings.searchable == true || uid == request.auth.uid);
 
+      // Created once, in the same transaction that reserves the unique username.
       allow create: if isOwner(uid)
         && request.resource.data.keys().hasOnly(['username','usernameLower','displayName','displayNameLower',
-             'bio','photoUrl','interests','onboarded','settings','createdAt'])
+             'bio','photoUrl','photoPublicId','interests','onboarded','settings','createdAt'])
         && request.resource.data.username is string
         && request.resource.data.username.matches('^[a-zA-Z0-9_.]{3,20}$')
         && request.resource.data.usernameLower == request.resource.data.username.lower()
@@ -28,43 +64,111 @@ service cloud.firestore {
         && request.resource.data.displayName.size() >= 1
         && request.resource.data.displayName.size() <= 50
         && request.resource.data.displayNameLower == request.resource.data.displayName.lower()
+        && request.resource.data.bio == ''
+        && request.resource.data.photoUrl == ''
+        && request.resource.data.photoPublicId == ''
+        && request.resource.data.interests.size() == 0
+        && request.resource.data.onboarded == false
+        && request.resource.data.settings.keys()
+             .hasOnly(['pushEnabled','notifyOnSave','notifyOnFollow','defaultPrivate','searchable','themeMode'])
         && request.resource.data.createdAt == request.time;
 
+      // Owners may edit profile fields only. The username and createdAt can never change.
       allow update: if isOwner(uid)
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['displayName','displayNameLower','bio','photoUrl','interests','onboarded','settings'])
+             .hasOnly(['displayName','displayNameLower','bio','photoUrl','photoPublicId','interests','onboarded','settings'])
+        && request.resource.data.displayName is string
         && request.resource.data.displayName.size() >= 1
         && request.resource.data.displayName.size() <= 50
         && request.resource.data.displayNameLower == request.resource.data.displayName.lower()
         && request.resource.data.bio.size() <= 160
-        && (request.resource.data.photoUrl == ''
-            || request.resource.data.photoUrl.startsWith('https://res.cloudinary.com/'))
+        && (request.resource.data.photoUrl == resource.data.photoUrl
+            || request.resource.data.photoUrl == ''
+            || request.resource.data.photoUrl.matches('^https://res\\.cloudinary\\.com/e8tsvraj/image/upload/.*'))
+        && request.resource.data.get('photoPublicId', '').size() <= 200
         && request.resource.data.interests.size() <= 12
+        && (request.resource.data.onboarded == resource.data.onboarded || request.resource.data.onboarded == true)
         && request.resource.data.settings.keys()
-             .hasOnly(['pushEnabled','notifyOnSave','defaultPrivate','searchable','themeMode']);
+             .hasOnly(['pushEnabled','notifyOnSave','notifyOnFollow','defaultPrivate','searchable','themeMode']);
 
       allow delete: if isOwner(uid);
 
+      // Collections are private references; posts are never copied.
       match /collections/{cid} {
-        allow read, write: if isOwner(uid);
-        match /items/{postId} { allow read, write: if isOwner(uid); }
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 40;
+        match /items/{postId} {
+          allow read, delete: if isOwner(uid);
+          // Only posts the user is allowed to see can be saved (never someone else's private post).
+          allow create: if isOwner(uid) && canSeePost(postId);
+          allow update: if false;
+        }
       }
-      match /saved/{postId} { allow read, write: if isOwner(uid); }
-      match /meta/{docId}   { allow read, write: if isOwner(uid); }
 
-      // Private account data (push token). Never readable by other users.
+      // One doc per saved post. `counted` records whether this save is included in the post's saveCount
+      // (someone else's PUBLIC post), so un-saving can reverse exactly that.
+      match /saved/{postId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && canSeePost(postId)
+          && request.resource.data.keys().hasOnly(['postId','category','ownerId','collectionIds','counted','savedAt'])
+          && request.resource.data.postId == postId
+          && request.resource.data.ownerId == postData(postId).ownerId
+          && request.resource.data.collectionIds is list
+          && request.resource.data.collectionIds.size() == 1
+          && request.resource.data.counted == (postData(postId).visibility == 'public'
+                                               && postData(postId).ownerId != request.auth.uid);
+        allow update: if isOwner(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collectionIds']);
+      }
+
+      match /meta/{docId}    { allow read, write: if isOwner(uid); }
       match /private/{docId} { allow read, write: if isOwner(uid); }
 
+      // Inbox. The owner reads, marks as read and deletes. Other users may only drop in a follow/save
+      // notification about their own action, and may overwrite or remove just their own one.
       match /notifications/{nid} {
-        allow read, update, delete: if isOwner(uid);
-        // Others may only send a "save" notification, attributed to themselves.
-        allow create: if isOwner(uid)
-          || (signedIn()
-              && request.resource.data.fromUid == request.auth.uid
-              && request.resource.data.type == 'save'
-              && request.resource.data.read == false
-              && request.resource.data.title.size() <= 120
-              && request.resource.data.body.size() <= 240);
+        allow read: if isOwner(uid);
+        allow create: if (isOwner(uid)
+                          && nid == 'welcome'
+                          && request.resource.data.type == 'welcome'
+                          && request.resource.data.fromUid == uid)
+                      || senderNotification(uid);
+        allow update: if (isOwner(uid)
+                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']))
+                      || (senderNotification(uid) && resource.data.fromUid == request.auth.uid);
+        allow delete: if isOwner(uid)
+                      || (signedIn() && (resource == null || resource.data.fromUid == request.auth.uid));
+      }
+
+      // Follow graph. Readable by signed-in users (public follower lists). A follow is a MIRRORED PAIR:
+      //   users/{me}/following/{target}   and   users/{target}/followers/{me}
+      // created in one transaction by the follower. Either side can be removed by the follower, by the
+      // person being followed (removing a follower), or on account deletion.
+      match /following/{otherUid} {
+        allow read: if signedIn();
+        allow create: if isOwner(uid) && otherUid != uid
+          && request.resource.data.keys().hasOnly(['uid','createdAt'])
+          && request.resource.data.uid == otherUid
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(otherUid))
+          && existsAfter(/databases/$(database)/documents/users/$(otherUid)/followers/$(uid));
+        allow update: if false;
+        allow delete: if isOwner(uid) || (signedIn() && request.auth.uid == otherUid);
+      }
+      match /followers/{otherUid} {
+        allow read: if signedIn();
+        allow create: if signedIn() && request.auth.uid == otherUid && uid != otherUid
+          && request.resource.data.keys().hasOnly(['uid','createdAt'])
+          && request.resource.data.uid == otherUid
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(uid))
+          && existsAfter(/databases/$(database)/documents/users/$(otherUid)/following/$(uid));
+        allow update: if false;
+        allow delete: if isOwner(uid) || (signedIn() && request.auth.uid == otherUid);
       }
     }
 
@@ -78,6 +182,7 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.username is string
         && request.resource.data.username.lower() == name
+        && request.resource.data.createdAt == request.time
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameLower == name;
       allow update: if false;
       allow delete: if signedIn() && resource.data.uid == request.auth.uid;
@@ -86,6 +191,7 @@ service cloud.firestore {
     // ---------- Posts ----------
     match /posts/{postId} {
       // Private posts are readable only by their owner, for single reads and queries alike.
+      // Following someone never grants access to their private posts.
       allow get: if signedIn() && (resource == null
         || resource.data.visibility == 'public'
         || resource.data.ownerId == request.auth.uid);
@@ -93,9 +199,9 @@ service cloud.firestore {
       allow list: if signedIn() && (resource.data.visibility == 'public'
         || resource.data.ownerId == request.auth.uid);
 
-      allow create: if signedIn()
+      allow create: if hasProfile()
         && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.ownerUsername == userData(request.auth.uid).username
+        && request.resource.data.ownerUsername == userDoc(request.auth.uid).data.username
         && request.resource.data.isSample == false
         && request.resource.data.saveCount == 0
         && request.resource.data.viewCount == 0
@@ -104,7 +210,13 @@ service cloud.firestore {
         && request.resource.data.description.size() <= 500
         && validCategory(request.resource.data.category)
         && request.resource.data.visibility in ['public','private']
-        && request.resource.data.imageUrl.startsWith('https://res.cloudinary.com/')
+        && request.resource.data.createdAt == request.time
+        // The image must be hosted on this app's Cloudinary account. (Unsigned uploads cannot force a
+        // per-user folder, so the folder is not checked here.)
+        && request.resource.data.cloudinaryPublicId is string
+        && request.resource.data.cloudinaryPublicId.size() >= 4
+        && request.resource.data.cloudinaryPublicId.size() <= 200
+        && request.resource.data.imageUrl.matches('^https://res\\.cloudinary\\.com/e8tsvraj/image/upload/.+')
         && request.resource.data.searchKeywords.size() <= 400;
 
       allow update: if signedIn() && (
@@ -118,24 +230,44 @@ service cloud.firestore {
           && request.resource.data.visibility in ['public','private']
           && request.resource.data.searchKeywords.size() <= 400)
         ||
-        // Anyone signed in may save a public post (+1) ...
+        // Save: +1, only in the same write that creates the saver's own counted `saved` document.
         (resource.data.visibility == 'public'
+          && resource.data.ownerId != request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['saveCount'])
-          && request.resource.data.saveCount >= 0
-          && (request.resource.data.saveCount - resource.data.saveCount) in [-1, 1])
+          && request.resource.data.saveCount == resource.data.saveCount + 1
+          && !exists(mySavedDoc(postId))
+          && existsAfter(mySavedDoc(postId))
+          && getAfter(mySavedDoc(postId)).data.counted == true)
         ||
-        // ... and un-save any post they saved (-1), even if it has since become private. Never below zero.
+        // Un-save: -1, only in the same write that deletes the saver's own counted `saved` document
+        // (works even if the post has since become private). Never below zero.
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['saveCount'])
+          && request.resource.data.saveCount == resource.data.saveCount - 1
           && request.resource.data.saveCount >= 0
-          && (request.resource.data.saveCount - resource.data.saveCount) == -1)
+          && exists(mySavedDoc(postId))
+          && !existsAfter(mySavedDoc(postId))
+          && get(mySavedDoc(postId)).data.get('counted', false) == true)
         ||
-        // View counter: +1 on public posts
+        // View: +1, only in the same write that creates this viewer's one-time view document.
         (resource.data.visibility == 'public'
+          && resource.data.ownerId != request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewCount'])
-          && (request.resource.data.viewCount - resource.data.viewCount) == 1)
+          && request.resource.data.viewCount == resource.data.viewCount + 1
+          && !exists(myViewDoc(postId))
+          && existsAfter(myViewDoc(postId)))
       );
 
-      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+      allow delete: if isOwner(resource.data.ownerId);
+
+      // One document per viewer, written together with the +1 above. Nobody can read or change them.
+      match /views/{viewerUid} {
+        allow create: if isOwner(viewerUid)
+          && postData(postId).visibility == 'public'
+          && postData(postId).ownerId != request.auth.uid
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+        allow read, update, delete: if false;
+      }
     }
   }
 }

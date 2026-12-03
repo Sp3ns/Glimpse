@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/utils/validators.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common.dart';
+import 'auth_widgets.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -15,14 +16,14 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _form = GlobalKey<FormState>();
-  final _email = TextEditingController();
+  final _id = TextEditingController(); // email
   final _pw = TextEditingController();
   bool _hide = true, _loading = false;
   String? _error;
 
   @override
   void dispose() {
-    _email.dispose();
+    _id.dispose();
     _pw.dispose();
     super.dispose();
   }
@@ -33,7 +34,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _loading = true;
       _error = null;
     });
-    final err = await context.read<AuthProvider>().signIn(_email.text, _pw.text);
+    final err = await context.read<AuthProvider>().signIn(_id.text.trim(), _pw.text);
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -42,7 +43,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _forgot() async {
-    final ctrl = TextEditingController(text: _email.text);
+    final ctrl = TextEditingController(text: _id.text.contains('@') ? _id.text : '');
     final email = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -87,24 +88,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   Text(Branding.tagline, textAlign: TextAlign.center,
                       style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                   const SizedBox(height: 32),
-                  if (_error != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(color: t.colorScheme.errorContainer, borderRadius: BorderRadius.circular(12)),
-                      child: Row(children: [
-                        Icon(Icons.error_outline, color: t.colorScheme.error),
-                        const SizedBox(width: 10),
-                        Expanded(child: Text(_error!, style: TextStyle(color: t.colorScheme.onErrorContainer))),
-                      ]),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
+                  if (_error != null) AuthErrorBanner(_error!),
                   TextFormField(
-                    controller: _email,
+                    controller: _id,
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.next,
-                    autofillHints: const [AutofillHints.email],
-                    decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)),
+                    autocorrect: false,
+                    autofillHints: const [AutofillHints.username, AutofillHints.email],
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      prefixIcon: Icon(Icons.mail_outline),
+                    ),
                     validator: Validators.email,
                   ),
                   const SizedBox(height: 14),
@@ -133,6 +127,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
                         : const Text('Log in'),
                   ),
+                  const SizedBox(height: 16),
+                  const OrDivider(),
+                  const SizedBox(height: 16),
+                  GoogleSignInButton(enabled: !_loading),
                   const SizedBox(height: 12),
                   TextButton(
                     onPressed: _loading ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RegisterScreen())),

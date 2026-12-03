@@ -32,6 +32,8 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
   List<_Entry> _entries = [];
   bool _loading = true;
   String? _error;
+  final Map<String, Post?> _cache = {}; // postId -> post (null = deleted or not visible)
+  int _seq = 0; // ignore answers from superseded snapshots
 
   @override
   void initState() {
@@ -40,9 +42,16 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
     final repo = context.read<CollectionRepository>();
     final posts = context.read<PostRepository>();
     _sub = repo.watchItems(uid, widget.collectionId).listen((items) async {
+      final seq = ++_seq;
       try {
-        final list = await Future.wait(items.map((i) async => _Entry(i.postId, await posts.getPost(i.postId))));
-        if (!mounted) return;
+        // Only fetch posts we have not loaded yet (saves reads on every snapshot).
+        final missing = items.where((i) => !_cache.containsKey(i.postId)).toList();
+        final fetched = await Future.wait(missing.map((i) async => MapEntry(i.postId, await posts.getPost(i.postId))));
+        if (!mounted || seq != _seq) return;
+        for (final e in fetched) {
+          _cache[e.key] = e.value;
+        }
+        final list = [for (final i in items) _Entry(i.postId, _cache[i.postId])];
         setState(() {
           _entries = list;
           _loading = false;

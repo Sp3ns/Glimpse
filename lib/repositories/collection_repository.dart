@@ -71,6 +71,15 @@ class CollectionRepository {
     final itemRef = colRef.collection('items').doc(post.id);
     final savedRef = _saved(me.uid).doc(post.id);
     final postRef = _db.collection('posts').doc(post.id);
+    // A save counts (and notifies the creator) only for someone else's public post.
+    final counted = post.isPublic && post.ownerId != me.uid;
+    AppUser? owner;
+    if (counted) {
+      try {
+        owner = await users.getUser(post.ownerId);
+      } catch (_) {}
+    }
+    final notifyOwner = counted && owner != null && owner.notifyOnSave;
 
     final firstSave = await _db.runTransaction<bool>((tx) async {
       final item = await tx.get(itemRef);
@@ -84,14 +93,28 @@ class CollectionRepository {
         if (((col.data()?['coverUrl'] as String?) ?? '').isEmpty) 'coverUrl': post.thumb(500),
       });
       if (first) {
+        // `counted` records whether this save is included in the post's saveCount, so un-saving reverses exactly that.
         tx.set(savedRef, {
           'postId': post.id,
           'category': post.category,
           'ownerId': post.ownerId,
           'collectionIds': [cid],
+          'counted': counted,
           'savedAt': FieldValue.serverTimestamp(),
         });
-        if (post.ownerId != me.uid) tx.update(postRef, {'saveCount': FieldValue.increment(1)});
+        if (counted) tx.update(postRef, {'saveCount': FieldValue.increment(1)});
+        if (notifyOwner) {
+          tx.set(
+            notifications.ref(post.ownerId, 'save_${me.uid}_${post.id}'),
+            NotificationRepository.payload(
+              fromUid: me.uid,
+              type: 'save',
+              title: 'Your image was saved',
+              body: '@${me.username} saved "${post.title}"',
+              postId: post.id,
+            ),
+          );
+        }
       } else {
         tx.update(savedRef, {'collectionIds': FieldValue.arrayUnion([cid])});
       }
@@ -101,19 +124,6 @@ class CollectionRepository {
     if (!firstSave) return;
     try {
       await activity.recordSave(me.uid, post.category, 1);
-      if (post.ownerId != me.uid) {
-        final owner = await users.getUser(post.ownerId);
-        if (owner != null && owner.notifyOnSave) {
-          await notifications.send(
-            toUid: post.ownerId,
-            fromUid: me.uid,
-            type: 'save',
-            title: 'Your image was saved',
-            body: '@${me.username} saved "${post.title}"',
-            postId: post.id,
-          );
-        }
-      }
     } catch (_) {/* side effects must never fail the save */}
   }
 
@@ -129,19 +139,24 @@ class CollectionRepository {
     final savedRef = _saved(me.uid).doc(postId);
     final postRef = _db.collection('posts').doc(postId);
     String? category;
-    String? ownerId;
 
     final fullyUnsaved = await _db.runTransaction<bool>((tx) async {
       final item = await tx.get(itemRef);
       if (!item.exists) return false;
       final saved = await tx.get(savedRef);
+      final ids = List<String>.from((saved.data()?['collectionIds'] as List?) ?? const [])..remove(cid);
+      final last = ids.isEmpty;
+      // Reads must come before writes in a transaction: look at the post only if its count has to go down.
+      final wasCounted = saved.exists && last && saved.data()?['counted'] == true;
+      final postSnap = wasCounted ? await tx.get(postRef) : null;
       category = item.data()?['category'] as String?;
-      ownerId = (saved.data()?['ownerId'] as String?) ?? post?.ownerId;
       tx.delete(itemRef);
       tx.update(colRef, {'itemCount': FieldValue.increment(-1)});
-      final ids = List<String>.from((saved.data()?['collectionIds'] as List?) ?? const [])..remove(cid);
-      if (ids.isEmpty) {
+      if (last) {
         if (saved.exists) tx.delete(savedRef);
+        if (postSnap != null && postSnap.exists && ((postSnap.data()?['saveCount'] as num?) ?? 0) > 0) {
+          tx.update(postRef, {'saveCount': FieldValue.increment(-1)});
+        }
         return true;
       }
       tx.update(savedRef, {'collectionIds': FieldValue.arrayRemove([cid])});
@@ -149,19 +164,31 @@ class CollectionRepository {
     });
 
     final cat = category;
-    if (fullyUnsaved) {
-      // Best effort and outside the transaction: the post may be deleted or private by now. Rules allow a
-      // -1 on saveCount for any post, and never below zero, so counts stay consistent without exposing it.
-      final owner = ownerId;
-      if (owner != null && owner != me.uid) {
-        try {
-          await postRef.update({'saveCount': FieldValue.increment(-1)});
-        } catch (_) {}
-      }
-      if (cat != null) {
-        try {
-          await activity.recordSave(me.uid, cat, -1);
-        } catch (_) {}
+    if (fullyUnsaved && cat != null) {
+      try {
+        await activity.recordSave(me.uid, cat, -1);
+      } catch (_) {}
+    }
+  }
+
+  /// Un-saves everything for [uid], reversing the counted saves on other people's posts. Used before an account
+  /// is deleted. Each save is handled in its own transaction so one missing post never blocks the rest.
+  Future<void> removeAllSaves(String uid) async {
+    while (true) {
+      final page = await _saved(uid).limit(50).get();
+      if (page.docs.isEmpty) return;
+      for (final d in page.docs) {
+        final postRef = _db.collection('posts').doc(d.id);
+        await _db.runTransaction((tx) async {
+          final saved = await tx.get(d.reference);
+          if (!saved.exists) return;
+          final counted = saved.data()?['counted'] == true;
+          final p = counted ? await tx.get(postRef) : null;
+          tx.delete(d.reference);
+          if (p != null && p.exists && ((p.data()?['saveCount'] as num?) ?? 0) > 0) {
+            tx.update(postRef, {'saveCount': FieldValue.increment(-1)});
+          }
+        });
       }
     }
   }

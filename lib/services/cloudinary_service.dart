@@ -17,7 +17,10 @@ class UploadException implements Exception {
   String toString() => message;
 }
 
+enum UploadKind { post, avatar }
+
 /// Unsigned upload: only the public cloud name + upload preset are used. No API secret in the app.
+/// Each user's images go into `glimpse/<posts|avatars>/<uid>`.
 class CloudinaryService {
   CloudinaryService()
       : _dio = Dio(BaseOptions(
@@ -28,21 +31,21 @@ class CloudinaryService {
   final Dio _dio;
 
   /// Uploads raw bytes (works on Web and Android; no file path is needed).
+  /// [uid] is the signed-in user, used to build the per-user folder.
   Future<CloudinaryUpload> uploadBytes(
     Uint8List bytes, {
     required String filename,
-    String folder = AppConfig.postsFolder,
+    required String uid,
+    UploadKind kind = UploadKind.post,
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
   }) async {
-    if (AppConfig.cloudName == 'YOUR_CLOUD_NAME') {
-      throw UploadException('Cloudinary is not configured. Set AppConfig.cloudName.');
-    }
     try {
+      final base = kind == UploadKind.post ? AppConfig.postsFolder : AppConfig.avatarsFolder;
       final form = FormData.fromMap({
         'file': MultipartFile.fromBytes(bytes, filename: filename),
         'upload_preset': AppConfig.uploadPreset,
-        'folder': folder,
+        'folder': '$base/$uid',
       });
       final res = await _dio.post(
         'https://api.cloudinary.com/v1_1/${AppConfig.cloudName}/image/upload',

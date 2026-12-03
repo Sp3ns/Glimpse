@@ -9,3 +9,13 @@ serviceAccount*.json
 *-firebase-adminsdk-*.json
 .env
 .env.*
+# Generated / machine specific (never commit)
+android/.gradle/
+android/local.properties
+android/**/*.iml
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/ephemeral/
+.firebase/
+*.log

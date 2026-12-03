@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/config/app_config.dart';
@@ -5,13 +6,16 @@ import '../../core/utils/helpers.dart';
 import '../../models/app_user.dart';
 import '../../models/post.dart';
 import '../../providers/auth_provider.dart';
+import '../../repositories/follow_repository.dart';
 import '../../repositories/post_repository.dart';
 import '../../repositories/user_repository.dart';
 import '../../widgets/common.dart';
+import '../../widgets/follow_button.dart';
 import '../../widgets/post_widgets.dart';
 import '../notifications/notifications_screen.dart';
 import '../settings/settings_screen.dart';
 import 'edit_profile_screen.dart';
+import 'follow_list_screen.dart';
 import 'my_content_screen.dart';
 
 /// [userId] == null (or the current user's id) shows the owner's own profile.
@@ -27,6 +31,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final bool _isOwn;
   late Stream<AppUser?> _userStream;
   late Stream<List<Post>> _postsStream;
+  int? _publicCount; // accurate post count for other people's profiles (aggregate query)
+  int? _followers, _following; // exact totals from count() queries
+  StreamSubscription<String>? _followSub;
 
   @override
   void initState() {
@@ -35,6 +42,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _uid = widget.userId ?? me.uid;
     _isOwn = _uid == me.uid;
     _load();
+    _loadCounts();
+    // Someone was followed or unfollowed from this screen (or a post card): refresh the totals.
+    _followSub = context.read<FollowRepository>().changes.listen((id) {
+      if (id == _uid) _loadCounts();
+    });
+  }
+
+  @override
+  void dispose() {
+    _followSub?.cancel();
+    super.dispose();
+  }
+
+  void _loadCounts() {
+    final repo = context.read<FollowRepository>();
+    repo.countFollowers(_uid).then((n) {
+      if (mounted) setState(() => _followers = n);
+    }).catchError((_) {});
+    repo.countFollowing(_uid).then((n) {
+      if (mounted) setState(() => _following = n);
+    }).catchError((_) {});
   }
 
   void _load() {
@@ -42,7 +70,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final posts = context.read<PostRepository>();
     _userStream = users.watchUser(_uid);
     _postsStream = _isOwn ? posts.watchOwn(_uid) : Stream.fromFuture(posts.fetchByOwner(_uid));
+    if (!_isOwn) {
+      posts.countByOwner(_uid).then((n) {
+        if (mounted) setState(() => _publicCount = n);
+      }).catchError((_) {});
+    }
   }
+
+  void _openList(AppUser user, {required bool followers}) => Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => FollowListScreen(userId: user.uid, username: user.username, followers: followers)));
 
   @override
   Widget build(BuildContext context) {
@@ -92,10 +128,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       if (user.bio.isNotEmpty) ...[const SizedBox(height: 12), Text(user.bio, textAlign: TextAlign.center)],
                       const SizedBox(height: 16),
                       Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                        _Stat(value: '${posts.length}', label: 'Posts'),
-                        _Stat(value: '$saves', label: 'Saves received'),
-                        _Stat(value: user.createdAt == null ? '-' : monthYear(user.createdAt!), label: 'Joined'),
+                        _Stat(value: '${_isOwn ? posts.length : (_publicCount ?? posts.length)}', label: 'Posts'),
+                        _Stat(
+                          value: _followers == null ? '-' : '$_followers',
+                          label: 'Followers',
+                          onTap: () => _openList(user, followers: true),
+                        ),
+                        _Stat(
+                          value: _following == null ? '-' : '$_following',
+                          label: 'Following',
+                          onTap: () => _openList(user, followers: false),
+                        ),
                       ]),
+                      const SizedBox(height: 8),
+                      Text(
+                        '$saves saves received${user.createdAt == null ? '' : '  ·  Joined ${monthYear(user.createdAt!)}'}',
+                        style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                      ),
+                      if (!_isOwn) ...[
+                        const SizedBox(height: 16),
+                        FollowButton(target: user),
+                      ],
                       if (_isOwn) ...[
                         const SizedBox(height: 16),
                         Row(children: [
@@ -140,14 +193,24 @@ extension on Widget {
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label});
+  const _Stat({required this.value, required this.label, this.onTap});
   final String value, label;
+  final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    return Column(children: [
-      Text(value, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-      Text(label, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-    ]);
+    final col = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Column(children: [
+        Text(value, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        Text(label, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+      ]),
+    );
+    if (onTap == null) return col;
+    return Semantics(
+      button: true,
+      label: '$value $label, tap to view the list',
+      child: InkWell(borderRadius: BorderRadius.circular(12), onTap: onTap, child: col),
+    );
   }
 }

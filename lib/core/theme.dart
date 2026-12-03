@@ -129,10 +129,11 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         indicatorColor: AppColors.paleBlue,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        labelPadding: EdgeInsets.zero,
         iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
             color: s.contains(WidgetState.selected) ? AppColors.royalBlue : AppColors.slate)),
         labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
-            fontSize: 12,
+            fontSize: 11,
             fontWeight: FontWeight.w600,
             color: s.contains(WidgetState.selected) ? AppColors.royalBlue : AppColors.slate)),
       ),

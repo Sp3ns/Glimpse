@@ -23,6 +23,7 @@ class HomeProvider extends UserScopedNotifier {
   StreamSubscription<List<Post>>? _mySub;
   StreamSubscription<dynamic>? _savedSub;
   DateTime? _lastRecs;
+  int _recsGen = 0; // only the newest request may write results (fixes overlapping refreshes)
   bool _firstSaved = true;
   List<String> _interests = const [];
 
@@ -30,6 +31,7 @@ class HomeProvider extends UserScopedNotifier {
   void onUserChanged(String? uid) {
     _mySub?.cancel();
     _savedSub?.cancel();
+    _recsGen++; // invalidate requests that were started for the previous account
     recommended = [];
     recentSaved = [];
     myPosts = [];
@@ -51,10 +53,11 @@ class HomeProvider extends UserScopedNotifier {
       notifyListeners();
     });
 
-    _savedSub = _collections.watchSaved(uid, limit: 10).listen((refs) async {
+    _savedSub = _collections.watchSaved(uid, limit: 24).listen((refs) async {
       final ps = await Future.wait(refs.map((r) => _posts.getPost(r.postId)));
       if (this.uid != uid) return;
-      recentSaved = ps.whereType<Post>().toList();
+      // Some references may point at deleted or private posts: ask for extra and keep the first 10 that load.
+      recentSaved = ps.whereType<Post>().take(10).toList();
       notifyListeners();
       if (!_firstSaved) refreshRecommendations(force: true);
       _firstSaved = false;
@@ -78,20 +81,24 @@ class HomeProvider extends UserScopedNotifier {
     if (u == null) return;
     if (!force && _lastRecs != null && DateTime.now().difference(_lastRecs!) < const Duration(seconds: 10)) return;
     _lastRecs = DateTime.now();
+    final gen = ++_recsGen;
     recsLoading = recommended.isEmpty;
     notifyListeners();
     try {
       final r = await _recs.forUser(u);
-      if (uid != u.uid) return;
+      if (uid != u.uid || gen != _recsGen) return;
       recommended = r.items;
       personalized = r.personalized;
       recsError = null;
-    } catch (_) {
-      if (uid != u.uid) return;
+    } catch (e) {
+      debugPrint('Home recommendations failed: $e');
+      if (uid != u.uid || gen != _recsGen) return;
       recsError = 'Could not load recommendations.';
     } finally {
-      recsLoading = false;
-      notifyListeners();
+      if (gen == _recsGen) {
+        recsLoading = false;
+        notifyListeners();
+      }
     }
   }
 

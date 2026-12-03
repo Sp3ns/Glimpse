@@ -6,16 +6,19 @@ import 'core/theme.dart';
 import 'providers/auth_provider.dart';
 import 'providers/collections_provider.dart';
 import 'providers/discover_provider.dart';
+import 'providers/following_feed_provider.dart';
 import 'providers/home_provider.dart';
 import 'providers/notifications_provider.dart';
 import 'providers/search_provider.dart';
 import 'providers/upload_provider.dart';
 import 'repositories/activity_repository.dart';
 import 'repositories/collection_repository.dart';
+import 'repositories/follow_repository.dart';
 import 'repositories/notification_repository.dart';
 import 'repositories/post_repository.dart';
 import 'repositories/user_repository.dart';
 import 'screens/auth/auth_gate.dart';
+import 'screens/notifications/notification_router.dart';
 import 'services/auth_service.dart';
 import 'services/cloudinary_service.dart';
 import 'services/messaging_service.dart';
@@ -34,6 +37,7 @@ class GlimpseApp extends StatelessWidget {
         Provider(create: (_) => PostRepository()),
         Provider(create: (_) => ActivityRepository()),
         Provider(create: (_) => NotificationRepository()),
+        Provider(create: (c) => FollowRepository(c.read<UserRepository>())),
         Provider(
           create: (c) => CollectionRepository(
             posts: c.read<PostRepository>(),
@@ -53,7 +57,12 @@ class GlimpseApp extends StatelessWidget {
         ),
         // Auth
         ChangeNotifierProvider(
-          create: (c) => AuthProvider(AuthService(), c.read<UserRepository>(), MessagingService(c.read<UserRepository>())),
+          create: (c) => AuthProvider(
+            AuthService(),
+            c.read<UserRepository>(),
+            MessagingService(c.read<UserRepository>(), onOpen: openNotificationTarget),
+            c.read<CollectionRepository>(),
+          ),
         ),
         // Account-scoped state: reset automatically whenever the signed-in account changes.
         ChangeNotifierProxyProvider<AuthProvider, CollectionsProvider>(
@@ -64,6 +73,11 @@ class GlimpseApp extends StatelessWidget {
         ChangeNotifierProxyProvider<AuthProvider, NotificationsProvider>(
           lazy: false,
           create: (c) => NotificationsProvider(c.read<NotificationRepository>()),
+          update: (c, a, p) => p!..bindUser(a.readyUser),
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, FollowingFeedProvider>(
+          lazy: false,
+          create: (c) => FollowingFeedProvider(c.read<PostRepository>(), c.read<FollowRepository>()),
           update: (c, a, p) => p!..bindUser(a.readyUser),
         ),
         ChangeNotifierProxyProvider<AuthProvider, DiscoverProvider>(
@@ -92,6 +106,7 @@ class GlimpseApp extends StatelessWidget {
           title: 'Glimpse',
           debugShowCheckedModeBanner: false,
           scaffoldMessengerKey: messengerKey,
+          navigatorKey: navigatorKey,
           theme: AppTheme.light(),
           home: const AuthGate(),
         ),

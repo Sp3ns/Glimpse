@@ -25,21 +25,25 @@ class NotificationRepository {
 
   Future<void> delete(String uid, String id) => _col(uid).doc(id).delete();
 
-  Future<void> send({
-    required String toUid,
+  /// Reference to a notification that [fromUid] sends to [toUid]. The id is deterministic
+  /// (`follow_<uid>` / `save_<uid>_<postId>`), so repeating an action refreshes ONE notification instead
+  /// of piling up duplicates. The sender may only overwrite or delete their own notification (see the rules).
+  DocumentReference<Map<String, dynamic>> ref(String toUid, String id) => _col(toUid).doc(id);
+
+  static Map<String, Object?> payload({
     required String fromUid,
     required String type,
     required String title,
     required String body,
-    String? postId,
+    String postId = '',
   }) =>
-      _col(toUid).add({
+      {
         'type': type,
         'title': title,
         'body': body,
-        'postId': postId ?? '',
+        'postId': postId,
         'fromUid': fromUid,
         'read': false,
         'createdAt': FieldValue.serverTimestamp(),
-      });
+      };
 }

@@ -25,30 +25,35 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Future<void> _delete(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    final googleOnly = auth.usesGoogleOnly;
     final ctrl = TextEditingController();
     final pw = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete account?'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('This permanently deletes your profile, posts and collections. Enter your password to confirm.'),
-          const SizedBox(height: 12),
-          TextField(controller: ctrl, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
+          Text(googleOnly
+              ? 'This permanently deletes your profile, posts, collections and followers. You will be asked to confirm with Google.'
+              : 'This permanently deletes your profile, posts, collections and followers. Enter your password to confirm.'),
+          if (!googleOnly) ...[
+            const SizedBox(height: 12),
+            TextField(controller: ctrl, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
+          ],
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(100, 44), backgroundColor: Theme.of(ctx).colorScheme.error, foregroundColor: Theme.of(ctx).colorScheme.onError),
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            onPressed: () => Navigator.pop(ctx, googleOnly ? 'google' : ctrl.text),
             child: const Text('Delete'),
           ),
         ],
       ),
     );
-    if (pw == null || pw.isEmpty || !context.mounted) return;
-    final auth = context.read<AuthProvider>();
+    if (pw == null || (!googleOnly && pw.isEmpty) || !context.mounted) return;
     final nav = Navigator.of(context);
-    final err = await auth.deleteAccount(pw);
+    final err = await auth.deleteAccount(password: googleOnly ? null : pw);
     if (err != null && context.mounted) {
       showSnack(context, err, error: true);
     } else {
@@ -87,15 +92,16 @@ class SettingsScreen extends StatelessWidget {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InterestsScreen(editing: true))),
         ),
-        ListTile(
-          leading: const Icon(Icons.password_outlined),
-          title: const Text('Change password'),
-          subtitle: const Text('We will email you a reset link'),
-          onTap: () async {
-            final err = await auth.resetPassword(auth.email ?? '');
-            if (context.mounted) showSnack(context, err ?? 'Password reset email sent', error: err != null);
-          },
-        ),
+        if (!auth.usesGoogleOnly)
+          ListTile(
+            leading: const Icon(Icons.password_outlined),
+            title: const Text('Change password'),
+            subtitle: const Text('We will email you a reset link'),
+            onTap: () async {
+              final err = await auth.resetPassword(auth.email ?? '');
+              if (context.mounted) showSnack(context, err ?? 'Password reset email sent', error: err != null);
+            },
+          ),
         header('Privacy'),
         SwitchListTile(
           secondary: const Icon(Icons.lock_outline),
@@ -113,16 +119,16 @@ class SettingsScreen extends StatelessWidget {
         ),
         header('Notifications'),
         SwitchListTile(
-          secondary: const Icon(Icons.notifications_active_outlined),
-          title: const Text('Push notifications'),
-          value: u.pushEnabled,
-          onChanged: (v) => _set(context, {'pushEnabled': v}),
-        ),
-        SwitchListTile(
           secondary: const Icon(Icons.bookmark_outline),
           title: const Text('When someone saves my image'),
           value: u.notifyOnSave,
           onChanged: (v) => _set(context, {'notifyOnSave': v}),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.person_add_alt_1_outlined),
+          title: const Text('When someone follows me'),
+          value: u.notifyOnFollow,
+          onChanged: (v) => _set(context, {'notifyOnFollow': v}),
         ),
         header('About'),
         ListTile(

@@ -1,5 +1,6 @@
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../core/config/app_config.dart';
@@ -88,7 +89,7 @@ class UploadProvider extends UserScopedNotifier {
     try {
       if (_uploaded == null) {
         _cancel = CancelToken();
-        _uploaded = await _cloud.uploadBytes(image!.bytes, filename: image!.name, cancelToken: _cancel, onProgress: (p) {
+        _uploaded = await _cloud.uploadBytes(image!.bytes, filename: image!.name, uid: owner.uid, cancelToken: _cancel, onProgress: (p) {
           progress = p;
           notifyListeners();
         });
@@ -106,7 +107,13 @@ class UploadProvider extends UserScopedNotifier {
       cancelled = true;
     } on UploadException catch (e) {
       publishError = e.message;
-    } catch (_) {
+    } on FirebaseException catch (e) {
+      debugPrint('Publish failed: ${e.code} ${e.message}');
+      publishError = e.code == 'permission-denied'
+          ? 'Image uploaded, but Firestore refused the post (permission denied). Deploy the latest firestore.rules, then tap Publish again.'
+          : 'Image uploaded, but publishing failed (${e.code}). Tap Publish to try again.';
+    } catch (e) {
+      debugPrint('Publish failed: $e');
       publishError = 'Image uploaded, but publishing failed. Tap Publish to try again.';
     } finally {
       status = UploadStatus.idle;
