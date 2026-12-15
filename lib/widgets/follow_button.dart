@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/app_keys.dart';
 import '../models/app_user.dart';
 import '../providers/auth_provider.dart';
+import '../providers/blocks_provider.dart';
 import '../providers/following_feed_provider.dart';
 import '../repositories/follow_repository.dart';
 import 'common.dart';
@@ -94,6 +95,7 @@ class _FollowButtonState extends State<FollowButton> {
   Widget build(BuildContext context) {
     final me = context.watch<AuthProvider>().profile;
     if (me == null || me.uid == widget.target.uid) return const SizedBox.shrink(); // never follow yourself
+    if (context.watch<BlocksProvider>().isHidden(widget.target.uid)) return const SizedBox.shrink();
     final stream = _stream;
     final size = Size(widget.compact ? 112 : 160, widget.compact ? 44 : 48);
     return StreamBuilder<bool>(

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import 'package:provider/provider.dart';
 import '../core/theme.dart';
 import '../models/post.dart';
+import '../providers/blocks_provider.dart';
 import '../screens/detail/post_detail_screen.dart';
 import 'common.dart';
 
@@ -41,6 +43,7 @@ class PostTile extends StatelessWidget {
   final bool showOwner;
   @override
   Widget build(BuildContext context) {
+    if (context.watch<BlocksProvider>().isHidden(post.ownerId)) return const SizedBox.shrink();
     final t = Theme.of(context);
     return Semantics(
       button: true,
@@ -80,16 +83,20 @@ class SliverPostGrid extends StatelessWidget {
   final List<Post> posts;
   final bool showOwner;
   @override
-  Widget build(BuildContext context) => SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        sliver: SliverMasonryGrid.count(
-          crossAxisCount: gridColumns(context),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childCount: posts.length,
-          itemBuilder: (c, i) => PostTile(post: posts[i], showOwner: showOwner),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final blocks = context.watch<BlocksProvider>();
+    final visible = posts.where((p) => !blocks.isHidden(p.ownerId)).toList();
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      sliver: SliverMasonryGrid.count(
+        crossAxisCount: gridColumns(context),
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childCount: visible.length,
+        itemBuilder: (c, i) => PostTile(post: visible[i], showOwner: showOwner),
+      ),
+    );
+  }
 }
 
 /// Non-sliver grid for use inside Columns / box adapters.
@@ -97,18 +104,22 @@ class PostGridInline extends StatelessWidget {
   const PostGridInline({super.key, required this.posts});
   final List<Post> posts;
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: MasonryGridView.count(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: gridColumns(context),
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          itemCount: posts.length,
-          itemBuilder: (c, i) => PostTile(post: posts[i]),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final blocks = context.watch<BlocksProvider>();
+    final visible = posts.where((p) => !blocks.isHidden(p.ownerId)).toList();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: MasonryGridView.count(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisCount: gridColumns(context),
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        itemCount: visible.length,
+        itemBuilder: (c, i) => PostTile(post: visible[i]),
+      ),
+    );
+  }
 }
 
 class HorizontalPostCard extends StatelessWidget {
@@ -117,6 +128,7 @@ class HorizontalPostCard extends StatelessWidget {
   final String? caption;
   @override
   Widget build(BuildContext context) {
+    if (context.watch<BlocksProvider>().isHidden(post.ownerId)) return const SizedBox.shrink();
     final t = Theme.of(context);
     return SizedBox(
       width: 150,

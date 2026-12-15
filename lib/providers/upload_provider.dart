@@ -79,6 +79,7 @@ class UploadProvider extends UserScopedNotifier {
     required String category,
     required bool isPublic,
   }) async {
+    if (busy) return null; // never publish twice from a double tap
     final owner = user;
     if (owner == null || image == null) return null;
     publishError = null;

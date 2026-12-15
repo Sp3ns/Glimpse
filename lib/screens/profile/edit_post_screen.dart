@@ -34,8 +34,9 @@ class _EditPostScreenState extends State<EditPostScreen> {
       await context.read<PostRepository>().update(widget.post,
           title: _title.text, description: _desc.text, category: _category, isPublic: _public);
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
-      showSnack(context, 'Post updated');
+      messenger.showSnackBar(const SnackBar(content: Text('Post updated')));
     } catch (_) {
       if (!mounted) return;
       setState(() => _saving = false);

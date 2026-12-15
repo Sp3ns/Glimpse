@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/app_user.dart';
+import '../../providers/blocks_provider.dart';
 import '../../repositories/follow_repository.dart';
 import '../../widgets/common.dart';
 import '../../widgets/follow_button.dart';
@@ -86,6 +87,8 @@ class _FollowListScreenState extends State<FollowListScreen> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final blocks = context.watch<BlocksProvider>();
+    final visible = _items.where((u) => !blocks.isHidden(u.uid)).toList();
     final title = widget.followers ? 'Followers' : 'Following';
     return Scaffold(
       appBar: AppBar(
@@ -112,13 +115,13 @@ class _FollowListScreenState extends State<FollowListScreen> {
                           child: ListView.separated(
                             controller: _scroll,
                             physics: const AlwaysScrollableScrollPhysics(),
-                            itemCount: _items.length + (_loadingMore ? 1 : 0),
+                            itemCount: visible.length + (_loadingMore ? 1 : 0),
                             separatorBuilder: (_, __) => const Divider(height: 1),
                             itemBuilder: (c, i) {
-                              if (i >= _items.length) {
+                              if (i >= visible.length) {
                                 return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
                               }
-                              final u = _items[i];
+                              final u = visible[i];
                               return ListTile(
                                 minVerticalPadding: 10,
                                 leading: UserAvatar(url: u.photoUrl, name: u.displayName, radius: 24),

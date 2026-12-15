@@ -51,7 +51,13 @@ class AppTheme {
     );
 
     final base = ThemeData(colorScheme: scheme, useMaterial3: true);
-    final text = base.textTheme.apply(bodyColor: AppColors.midnight, displayColor: AppColors.midnight);
+    final applied = base.textTheme.apply(bodyColor: AppColors.midnight, displayColor: AppColors.midnight);
+    final text = applied.copyWith(
+      headlineSmall: applied.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.4),
+      titleLarge: applied.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+      titleMedium: applied.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+      labelLarge: applied.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+    );
 
     OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -63,17 +69,19 @@ class AppTheme {
       scaffoldBackgroundColor: AppColors.softGray,
       textTheme: text,
       primaryTextTheme: text,
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: AppColors.softGray,
         foregroundColor: AppColors.midnight,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        titleTextStyle: text.titleLarge?.copyWith(fontWeight: FontWeight.w800, color: AppColors.midnight),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: AppColors.white,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         hintStyle: const TextStyle(color: AppColors.slate),
         labelStyle: const TextStyle(color: AppColors.slate),
         helperStyle: const TextStyle(color: AppColors.slate),
@@ -180,6 +188,37 @@ class AppTheme {
       ),
       dividerTheme: const DividerThemeData(color: AppColors.paleBlue, thickness: 1),
       listTileTheme: const ListTileThemeData(iconColor: AppColors.slate),
+      cardTheme: CardThemeData(
+        color: AppColors.white,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: AppColors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        titleTextStyle: text.titleLarge?.copyWith(fontWeight: FontWeight.w800, color: AppColors.midnight),
+        contentTextStyle: text.bodyMedium?.copyWith(color: AppColors.midnight),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: AppColors.white,
+        modalBackgroundColor: AppColors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: AppColors.royalBlue,
+        foregroundColor: AppColors.white,
+        elevation: 2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(18))),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: AppColors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        textStyle: text.bodyMedium,
+      ),
     );
   }
 }

@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import '../../core/branding.dart';
+import '../../core/utils/username_rules.dart';
 import '../../widgets/glimpse_logo.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/blocks_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dialogs.dart';
 import '../auth/interests_screen.dart';
 import '../profile/edit_profile_screen.dart';
+import 'blocked_accounts_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -64,9 +67,11 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final blocks = context.watch<BlocksProvider>();
     final u = auth.profile;
     if (u == null) return const Scaffold(body: LoadingView());
     final t = Theme.of(context);
+    final cooldown = usernameChangeRemaining(u.usernameChangedAt);
 
     Widget header(String s) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
@@ -78,10 +83,19 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(children: [
         header('Account'),
         ListTile(leading: const Icon(Icons.mail_outline), title: const Text('Email'), subtitle: Text(auth.email ?? '-')),
-        ListTile(leading: const Icon(Icons.alternate_email), title: const Text('Username / IGN'), subtitle: Text('@${u.username}')),
+        ListTile(
+          leading: const Icon(Icons.alternate_email),
+          title: const Text('Username / IGN'),
+          subtitle: Text(cooldown > Duration.zero
+              ? '@${u.username} · next change in ${formatUsernameCooldown(cooldown)}'
+              : '@${u.username} · can be changed now'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen())),
+        ),
         ListTile(
           leading: const Icon(Icons.edit_outlined),
           title: const Text('Edit profile'),
+          subtitle: const Text('Photo, display name, bio and IGN'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen())),
         ),
@@ -116,6 +130,13 @@ class SettingsScreen extends StatelessWidget {
           subtitle: const Text('Others can find your profile by name or @username'),
           value: u.searchable,
           onChanged: (v) => _set(context, {'searchable': v}),
+        ),
+        ListTile(
+          leading: const Icon(Icons.block),
+          title: const Text('Blocked accounts'),
+          subtitle: Text(blocks.blocked.isEmpty ? 'None' : '${blocks.blocked.length} blocked'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BlockedAccountsScreen())),
         ),
         header('Notifications'),
         SwitchListTile(

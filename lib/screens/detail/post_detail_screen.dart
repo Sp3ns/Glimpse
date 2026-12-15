@@ -6,8 +6,11 @@ import '../../models/app_user.dart';
 import '../../models/collection.dart';
 import '../../models/post.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/blocks_provider.dart';
+import '../../providers/following_feed_provider.dart';
 import '../../repositories/activity_repository.dart';
 import '../../repositories/collection_repository.dart';
+import '../../repositories/moderation_repository.dart';
 import '../../repositories/post_repository.dart';
 import '../../repositories/user_repository.dart';
 import '../../services/share_service.dart';
@@ -15,6 +18,7 @@ import '../../widgets/common.dart';
 import '../../widgets/dialogs.dart';
 import '../../widgets/follow_button.dart';
 import '../../widgets/post_widgets.dart';
+import '../../widgets/report_sheet.dart';
 import '../collections/save_sheet.dart';
 import '../profile/edit_post_screen.dart';
 import '../profile/profile_screen.dart';
@@ -65,6 +69,28 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     });
   }
 
+  Future<void> _blockOwner(Post p) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Block @${p.ownerUsername}?',
+      message: 'Their posts will be hidden from you and they can no longer follow you or see your profile. '
+          'You can unblock them in Settings.',
+      confirmLabel: 'Block',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final me = context.read<AuthProvider>().profile;
+    if (me == null) return;
+    try {
+      await context.read<ModerationRepository>().block(me: me.uid, target: p.ownerId);
+      if (!mounted) return;
+      context.read<FollowingFeedProvider>().refresh();
+      showSnack(context, 'Blocked @${p.ownerUsername}');
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not block this account. Check your connection and try again.', error: true);
+    }
+  }
+
   Future<void> _delete(Post p) async {
     final ok = await confirmDialog(
       context,
@@ -78,16 +104,18 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     try {
       await context.read<PostRepository>().delete(p.id);
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
-      showSnack(context, 'Post deleted');
+      messenger.showSnackBar(const SnackBar(content: Text('Post deleted')));
     } catch (_) {
-      showSnack(context, 'Could not delete the post. Try again.', error: true);
+      if (mounted) showSnack(context, 'Could not delete the post. Try again.', error: true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final me = context.watch<AuthProvider>().profile;
+    final blocks = context.watch<BlocksProvider>();
     return StreamBuilder<Post?>(
       stream: _stream,
       initialData: widget.initial,
@@ -105,6 +133,16 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         }
         final post = snap.data;
         if (post == null || me == null) return Scaffold(appBar: AppBar(), body: const LoadingView());
+        if (post.ownerId != me.uid && blocks.isHidden(post.ownerId)) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const EmptyState(
+              icon: Icons.block,
+              title: 'This post is hidden',
+              message: 'It belongs to an account you blocked, or that blocked you.',
+            ),
+          );
+        }
         _prepare(post, me.uid);
         _recordView(post, me.uid);
         return _body(context, post, me);
@@ -138,6 +176,21 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit'))),
                   PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
+                ],
+              )
+            else
+              PopupMenuButton<String>(
+                tooltip: 'More options',
+                onSelected: (v) {
+                  if (v == 'report') {
+                    showReportSheet(context, post: post);
+                  } else if (v == 'block') {
+                    _blockOwner(post);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'report', child: ListTile(leading: Icon(Icons.flag_outlined), title: Text('Report post'))),
+                  PopupMenuItem(value: 'block', child: ListTile(leading: Icon(Icons.block), title: Text('Block user'))),
                 ],
               ),
           ],

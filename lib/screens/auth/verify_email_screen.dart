@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common.dart';
-import '../../widgets/glimpse_logo.dart';
+import 'auth_widgets.dart';
 
 /// Shown to email/password accounts until they open the verification link Firebase emailed them.
 /// (Google accounts are already verified and never see this screen.)
@@ -80,57 +80,26 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> with WidgetsBindi
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
     final auth = context.watch<AuthProvider>();
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Center(child: GlimpseLogo(size: 52, showWordmark: true)),
-                const SizedBox(height: 28),
-                Icon(Icons.mark_email_unread_outlined, size: 56, color: t.colorScheme.primary),
-                const SizedBox(height: 16),
-                Text('Verify your email', textAlign: TextAlign.center, style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                const SizedBox(height: 10),
-                Text(
-                  'We sent a verification link to ${auth.email ?? 'your email address'}. '
-                  'Open it, then come back and tap the button below.',
-                  textAlign: TextAlign.center,
-                  style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: 20),
-                if (_error != null)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(color: t.colorScheme.errorContainer, borderRadius: BorderRadius.circular(12)),
-                    child: Row(children: [
-                      Icon(Icons.error_outline, color: t.colorScheme.error),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text(_error!, style: TextStyle(color: t.colorScheme.onErrorContainer))),
-                    ]),
-                  ),
-                FilledButton(
-                  onPressed: _checking ? null : () => _check(),
-                  child: _checking
-                      ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                      : const Text("I've verified my email"),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: (_sending || _resendLeft > 0) ? null : _resend,
-                  child: Text(_resendLeft > 0 ? 'Resend email in ${_resendLeft}s' : 'Resend email'),
-                ),
-                TextButton(onPressed: auth.signOut, child: const Text('Use a different account')),
-              ]),
-            ),
-          ),
+    return AuthShell(
+      title: 'Verify your email',
+      subtitle: 'We sent a verification link to ${auth.email ?? 'your email address'}. '
+          'Open it, then come back and tap the button below.',
+      footer: TextButton(onPressed: auth.signOut, child: const Text('Use a different account')),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_error != null) AuthErrorBanner(_error!),
+        FilledButton(
+          onPressed: _checking ? null : () => _check(),
+          child: _checking
+              ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+              : const Text("I've verified my email"),
         ),
-      ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: (_sending || _resendLeft > 0) ? null : _resend,
+          child: Text(_resendLeft > 0 ? 'Resend email in ${_resendLeft}s' : 'Resend email'),
+        ),
+      ]),
     );
   }
 }

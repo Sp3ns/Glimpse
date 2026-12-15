@@ -103,18 +103,6 @@ class CollectionRepository {
           'savedAt': FieldValue.serverTimestamp(),
         });
         if (counted) tx.update(postRef, {'saveCount': FieldValue.increment(1)});
-        if (notifyOwner) {
-          tx.set(
-            notifications.ref(post.ownerId, 'save_${me.uid}_${post.id}'),
-            NotificationRepository.payload(
-              fromUid: me.uid,
-              type: 'save',
-              title: 'Your image was saved',
-              body: '@${me.username} saved "${post.title}"',
-              postId: post.id,
-            ),
-          );
-        }
       } else {
         tx.update(savedRef, {'collectionIds': FieldValue.arrayUnion([cid])});
       }
@@ -122,6 +110,22 @@ class CollectionRepository {
     });
 
     if (!firstSave) return;
+
+    // The notification is written after the save (the rules require the saved document to exist).
+    // It is best effort: a blocked or disabled inbox must never fail the save itself.
+    if (notifyOwner) {
+      try {
+        await notifications.ref(post.ownerId, 'save_${me.uid}_${post.id}').set(
+              NotificationRepository.payload(
+                fromUid: me.uid,
+                type: 'save',
+                title: 'Your image was saved',
+                body: '@${me.username} saved "${post.title}"',
+                postId: post.id,
+              ),
+            );
+      } catch (_) {/* optional side effect */}
+    }
     try {
       await activity.recordSave(me.uid, post.category, 1);
     } catch (_) {/* side effects must never fail the save */}

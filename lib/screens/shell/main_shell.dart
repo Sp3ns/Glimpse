@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/home_provider.dart';
+import '../../providers/shell_controller.dart';
 import '../../widgets/glimpse_logo.dart';
 import '../collections/collections_screen.dart';
 import '../discover/discover_screen.dart';
@@ -8,14 +9,9 @@ import '../home/home_screen.dart';
 import '../profile/profile_screen.dart';
 import '../upload/upload_screen.dart';
 
-class MainShell extends StatefulWidget {
+class MainShell extends StatelessWidget {
   const MainShell({super.key});
-  @override
-  State<MainShell> createState() => _MainShellState();
-}
 
-class _MainShellState extends State<MainShell> {
-  int _index = 0;
   static const _pages = <Widget>[HomeScreen(), DiscoverScreen(), UploadScreen(), CollectionsScreen(), ProfileScreen()];
   static const _items = <({IconData icon, IconData selected, String label})>[
     (icon: Icons.home_outlined, selected: Icons.home_rounded, label: 'Home'),
@@ -25,22 +21,24 @@ class _MainShellState extends State<MainShell> {
     (icon: Icons.person_outline, selected: Icons.person_rounded, label: 'Profile'),
   ];
 
-  void _select(int i) {
-    setState(() => _index = i);
-    if (i == 0) context.read<HomeProvider>().refreshRecommendations();
+  void _select(BuildContext context, int i) {
+    context.read<ShellController>().select(i);
+    if (i == ShellController.home) context.read<HomeProvider>().refreshRecommendations();
   }
 
   @override
   Widget build(BuildContext context) {
+    final shell = context.watch<ShellController>();
+    final index = shell.index;
     final wide = MediaQuery.sizeOf(context).width >= 840;
     // IndexedStack keeps each tab's state (e.g. an unfinished upload).
-    final content = IndexedStack(index: _index, children: _pages);
+    final content = IndexedStack(index: index, children: _pages);
     if (!wide) {
       return Scaffold(
         body: content,
         bottomNavigationBar: NavigationBar(
-          selectedIndex: _index,
-          onDestinationSelected: _select,
+          selectedIndex: index,
+          onDestinationSelected: (i) => _select(context, i),
           destinations: [
             for (final i in _items) NavigationDestination(icon: Icon(i.icon), selectedIcon: Icon(i.selected), label: i.label),
           ],
@@ -51,8 +49,8 @@ class _MainShellState extends State<MainShell> {
       body: Row(children: [
         SafeArea(
           child: NavigationRail(
-            selectedIndex: _index,
-            onDestinationSelected: _select,
+            selectedIndex: index,
+            onDestinationSelected: (i) => _select(context, i),
             labelType: NavigationRailLabelType.all,
             leading: const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: GlimpseLogo(size: 40)),
             destinations: [

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/utils/helpers.dart';
+import '../../providers/blocks_provider.dart';
 import '../../providers/notifications_provider.dart';
 import '../../widgets/common.dart';
 import 'notification_router.dart';
@@ -10,6 +11,8 @@ class NotificationsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final np = context.watch<NotificationsProvider>();
+    final blocks = context.watch<BlocksProvider>();
+    final items = np.items.where((n) => n.fromUid == null || !blocks.isHidden(n.fromUid!)).toList();
     final t = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -22,13 +25,13 @@ class NotificationsScreen extends StatelessWidget {
           ? const LoadingView()
           : np.error != null
               ? ErrorView(message: np.error!)
-              : np.items.isEmpty
+              : items.isEmpty
                   ? const EmptyState(icon: Icons.notifications_none, title: 'All caught up', message: 'You will see new followers, saves of your images and account updates here.')
                   : ListView.separated(
-                      itemCount: np.items.length,
+                      itemCount: items.length,
                       separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (c, i) {
-                        final n = np.items[i];
+                        final n = items[i];
                         return Dismissible(
                           key: ValueKey(n.id),
                           direction: DismissDirection.endToStart,

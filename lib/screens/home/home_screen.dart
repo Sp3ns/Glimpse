@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants.dart';
 import '../../core/utils/helpers.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/blocks_provider.dart';
 import '../../providers/following_feed_provider.dart';
 import '../../providers/home_provider.dart';
 import '../../providers/notifications_provider.dart';
@@ -18,7 +19,11 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final unread = context.select<NotificationsProvider, int>((n) => n.unreadCount);
+    final np = context.watch<NotificationsProvider>();
+    final blocks = context.watch<BlocksProvider>();
+    final unread = np.items
+        .where((n) => !n.read && (n.fromUid == null || !blocks.isHidden(n.fromUid!)))
+        .length;
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -66,27 +71,42 @@ class _ForYouTab extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${greeting()}${first.isEmpty ? '' : ', $first'}',
-                      style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 12),
+                  Row(children: [
+                    UserAvatar(url: user?.photoUrl ?? '', name: user?.displayName ?? '', radius: 22),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${greeting()}${first.isEmpty ? '' : ', $first'}',
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                        Text('What will you discover today?',
+                            style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                      ]),
+                    ),
+                  ]),
+                  const SizedBox(height: 16),
                   Semantics(
                     button: true,
                     label: 'Search images, creators and categories',
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                       onTap: () => _openSearch(context),
                       child: Container(
                         height: 52,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         decoration: BoxDecoration(
                           color: t.colorScheme.surface,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: t.colorScheme.outlineVariant),
                         ),
                         child: Row(children: [
-                          Icon(Icons.search, color: t.colorScheme.onSurfaceVariant),
+                          Icon(Icons.search_rounded, color: t.colorScheme.onSurfaceVariant),
                           const SizedBox(width: 12),
-                          Text('Search images, creators, categories',
-                              style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
+                          Expanded(
+                            child: Text('Search images, creators, categories',
+                                style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
+                          ),
+                          Icon(Icons.arrow_forward_rounded, size: 18, color: t.colorScheme.outline),
                         ]),
                       ),
                     ),
@@ -263,6 +283,7 @@ class _HintBox extends StatelessWidget {
         decoration: BoxDecoration(
           color: t.colorScheme.surface,
           borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: t.colorScheme.outlineVariant),
         ),
         child: Row(children: [
           Icon(icon, color: t.colorScheme.outline),

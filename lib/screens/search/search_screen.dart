@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../providers/blocks_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/post_widgets.dart';
@@ -125,13 +126,15 @@ class _SearchScreenState extends State<SearchScreen> {
       return const EmptyState(icon: Icons.people_outline, title: 'Find creators', message: 'Type a name or @username to find people.');
     }
     if (sp.loading && sp.people.isEmpty) return const LoadingView();
-    if (sp.people.isEmpty) {
+    final blocks = context.watch<BlocksProvider>();
+    final people = sp.people.where((u) => !blocks.isHidden(u.uid)).toList();
+    if (people.isEmpty) {
       return EmptyState(icon: Icons.person_search_outlined, title: 'No people found', message: 'No creators match "${sp.query.trim()}".');
     }
     return ListView.builder(
-      itemCount: sp.people.length,
+      itemCount: people.length,
       itemBuilder: (c, i) {
-        final u = sp.people[i];
+        final u = people[i];
         return ListTile(
           leading: UserAvatar(url: u.photoUrl, name: u.displayName),
           title: Text(u.displayName, style: const TextStyle(fontWeight: FontWeight.w700)),

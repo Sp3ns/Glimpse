@@ -44,6 +44,9 @@ beforeEach(async () => {
     await setDoc(doc(db, 'users/alice'), existingUser('alice'));
     await setDoc(doc(db, 'users/bob'), existingUser('bob', false));
     await setDoc(doc(db, 'users/carol'), existingUser('carol'));
+    for (const name of ['alice', 'bob', 'carol']) {
+      await setDoc(doc(db, `usernames/${name}`), { uid: name, username: name, createdAt: new Date() });
+    }
     await setDoc(doc(db, 'users/alice/private/push'), { fcmToken: 'secret' });
     await setDoc(doc(db, 'users/alice/notifications/n1'), { type: 'follow', title: 't', body: 'b', fromUid: 'bob', read: false });
     await setDoc(doc(db, 'posts/pub'), { ...newPost('alice', 'alice'), createdAt: new Date() });
@@ -71,6 +74,12 @@ test('following feed query (whereIn + public) works and never exposes private po
 test('people search only returns profiles with searchable == true', async () => {
   await assertSucceeds(getDocs(query(collection(as('alice'), 'users'), where('settings.searchable', '==', true), where('usernameLower', '>=', 'a'))));
   await assertFails(getDocs(query(collection(as('alice'), 'users'), where('usernameLower', '>=', 'a'))));
+});
+
+test('a username can be availability-checked before sign-up, but not listed', async () => {
+  const anon = env.unauthenticatedContext().firestore();
+  await assertSucceeds(getDoc(doc(anon, 'usernames/alice')));
+  await assertFails(getDocs(collection(anon, 'usernames')));
 });
 
 // ---- profile creation / username lock ---------------------------------------------------------
@@ -108,6 +117,30 @@ test('profile edits: allowed fields only; username and createdAt are fixed', asy
 test('the owner can delete their profile and username, nobody else can', async () => {
   await assertFails(deleteDoc(doc(as('bob'), 'users/alice')));
   await assertSucceeds(deleteDoc(doc(as('alice'), 'users/alice')));
+});
+
+// ---- IGN changes ------------------------------------------------------------------------------
+async function changeUsername(uid, from, to) {
+  const ctx = as(uid);
+  const b = writeBatch(ctx);
+  b.delete(doc(ctx, `usernames/${from.toLowerCase()}`));
+  b.set(doc(ctx, `usernames/${to.toLowerCase()}`), { uid, username: to, createdAt: serverTimestamp() });
+  b.update(doc(ctx, `users/${uid}`), { username: to, usernameLower: to.toLowerCase(), usernameChangedAt: serverTimestamp() });
+  return b.commit();
+}
+test('IGN change: reservation swap, uniqueness and the 14-day cooldown', async () => {
+  // Renaming the profile without releasing the old reservation is refused.
+  await assertFails(updateDoc(doc(as('alice'), 'users/alice'), {
+    username: 'alice_x', usernameLower: 'alice_x', usernameChangedAt: serverTimestamp(),
+  }));
+  // The change timestamp is mandatory.
+  await assertFails(updateDoc(doc(as('alice'), 'users/alice'), { username: 'alice_x', usernameLower: 'alice_x' }));
+  // Another user's name cannot be claimed.
+  await assertFails(changeUsername('carol', 'carol', 'bob'));
+  // A valid swap works.
+  await assertSucceeds(changeUsername('alice', 'alice', 'alice_2'));
+  // A second change during the cooldown is refused.
+  await assertFails(changeUsername('alice', 'alice_2', 'alice_3'));
 });
 
 // ---- follow graph -----------------------------------------------------------------------------
@@ -161,6 +194,51 @@ test('follower lists are readable by signed-in users only', async () => {
   await assertSucceeds(follow('bob', 'alice'));
   await assertSucceeds(getDocs(collection(as('carol'), 'users/alice/followers')));
   await assertFails(getDocs(collection(env.unauthenticatedContext().firestore(), 'users/alice/followers')));
+});
+
+// ---- blocking ---------------------------------------------------------------------------------
+async function block(me, target) {
+  const ctx = as(me);
+  const b = writeBatch(ctx);
+  b.set(doc(ctx, `users/${me}/blocked/${target}`), { uid: target, createdAt: serverTimestamp() });
+  b.set(doc(ctx, `users/${target}/blockedBy/${me}`), { blocker: me, createdAt: serverTimestamp() });
+  return b.commit();
+}
+test('blocking writes the mirrored pair, hides both sides and stops follows', async () => {
+  await assertSucceeds(block('bob', 'alice'));
+  // One-sided block is refused.
+  await assertFails(setDoc(doc(as('carol'), 'users/carol/blocked/alice'), { uid: 'alice', createdAt: serverTimestamp() }));
+  // Neither side can follow the other any more.
+  await assertFails(follow('bob', 'alice'));
+  await assertFails(follow('alice', 'bob'));
+  // Profiles and posts of the blocked account cannot be opened.
+  await assertFails(getDoc(doc(as('bob'), 'users/alice')));
+  await assertFails(getDoc(doc(as('alice'), 'users/bob')));
+  await assertFails(getDoc(doc(as('bob'), 'posts/pub')));
+  // Only the blocker can undo the block.
+  await assertFails(deleteDoc(doc(as('alice'), 'users/alice/blockedBy/bob')));
+  const ctx = as('bob');
+  const b = writeBatch(ctx);
+  b.delete(doc(ctx, 'users/bob/blocked/alice'));
+  b.delete(doc(ctx, 'users/alice/blockedBy/bob'));
+  await assertSucceeds(b.commit());
+});
+
+// ---- reports ----------------------------------------------------------------------------------
+test('reports are write-only and can only be filed by the reporter', async () => {
+  await assertSucceeds(setDoc(doc(as('bob'), 'reports/post_pub_bob'), {
+    type: 'post', targetId: 'pub', targetOwnerId: 'alice', reporterId: 'bob', reason: 'spam', details: '',
+    status: 'open', createdAt: serverTimestamp(),
+  }));
+  await assertFails(getDoc(doc(as('bob'), 'reports/post_pub_bob')));
+  await assertFails(setDoc(doc(as('bob'), 'reports/user_alice_carol'), {
+    type: 'user', targetId: 'alice', targetOwnerId: 'alice', reporterId: 'carol', reason: 'spam', details: '',
+    status: 'open', createdAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(as('bob'), 'reports/post_pub_bob2'), {
+    type: 'post', targetId: 'pub', targetOwnerId: 'alice', reporterId: 'bob', reason: 'not-a-reason', details: '',
+    status: 'open', createdAt: serverTimestamp(),
+  }));
 });
 
 // ---- saves and counters -----------------------------------------------------------------------

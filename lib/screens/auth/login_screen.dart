@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../core/branding.dart';
-import '../../widgets/glimpse_logo.dart';
 import 'package:provider/provider.dart';
 import '../../core/utils/validators.dart';
 import '../../providers/auth_provider.dart';
@@ -29,6 +27,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    if (_loading) return;
     if (!_form.currentState!.validate()) return;
     setState(() {
       _loading = true;
@@ -43,104 +42,118 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _forgot() async {
-    final ctrl = TextEditingController(text: _id.text.contains('@') ? _id.text : '');
+    final ctrl = TextEditingController(text: _id.text.contains('@') ? _id.text.trim() : '');
     final email = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Reset password'),
-        content: TextField(controller: ctrl, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(100, 44)),
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Send link'),
+      builder: (ctx) {
+        String? error;
+        var busy = false;
+        return StatefulBuilder(
+          builder: (ctx, setState) => AlertDialog(
+            icon: const Icon(Icons.lock_reset_rounded),
+            title: const Text('Reset your password'),
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Enter the email of your account and we will send you a reset link.'),
+              const SizedBox(height: 16),
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                keyboardType: TextInputType.emailAddress,
+                decoration: InputDecoration(labelText: 'Email', errorText: error, prefixIcon: const Icon(Icons.mail_outline)),
+              ),
+            ]),
+            actions: [
+              TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size(110, 44)),
+                onPressed: busy
+                    ? null
+                    : () async {
+                        final value = ctrl.text.trim();
+                        final invalid = Validators.email(value);
+                        if (invalid != null) {
+                          setState(() => error = invalid);
+                          return;
+                        }
+                        setState(() {
+                          busy = true;
+                          error = null;
+                        });
+                        final err = await context.read<AuthProvider>().resetPassword(value);
+                        if (!ctx.mounted) return;
+                        if (err != null) {
+                          setState(() {
+                            busy = false;
+                            error = err;
+                          });
+                          return;
+                        }
+                        Navigator.pop(ctx, value);
+                      },
+                child: busy
+                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2.2))
+                    : const Text('Send link'),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
     if (email == null || !mounted) return;
-    final v = Validators.email(email);
-    if (v != null) {
-      showSnack(context, v, error: true);
-      return;
-    }
-    final err = await context.read<AuthProvider>().resetPassword(email);
-    if (!mounted) return;
-    showSnack(context, err ?? 'If an account exists, a reset link is on its way.', error: err != null);
+    showSnack(context, 'If an account exists for $email, a reset link is on its way.');
   }
+
+  void _openRegister() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RegisterScreen()));
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _form,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  const Center(child: GlimpseLogo(size: 64, showWordmark: true)),
-                  const SizedBox(height: 8),
-                  Text(Branding.tagline, textAlign: TextAlign.center,
-                      style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-                  const SizedBox(height: 32),
-                  if (_error != null) AuthErrorBanner(_error!),
-                  TextFormField(
-                    controller: _id,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.next,
-                    autocorrect: false,
-                    autofillHints: const [AutofillHints.username, AutofillHints.email],
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
-                      prefixIcon: Icon(Icons.mail_outline),
-                    ),
-                    validator: Validators.email,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _pw,
-                    obscureText: _hide,
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: (_) => _submit(),
-                    autofillHints: const [AutofillHints.password],
-                    decoration: InputDecoration(
-                      labelText: 'Password',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        tooltip: _hide ? 'Show password' : 'Hide password',
-                        icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                        onPressed: () => setState(() => _hide = !_hide),
-                      ),
-                    ),
-                    validator: (v) => Validators.required(v, 'Password'),
-                  ),
-                  Align(alignment: Alignment.centerRight, child: TextButton(onPressed: _forgot, child: const Text('Forgot password?'))),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: _loading ? null : _submit,
-                    child: _loading
-                        ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                        : const Text('Log in'),
-                  ),
-                  const SizedBox(height: 16),
-                  const OrDivider(),
-                  const SizedBox(height: 16),
-                  GoogleSignInButton(enabled: !_loading),
-                  const SizedBox(height: 12),
-                  TextButton(
-                    onPressed: _loading ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RegisterScreen())),
-                    child: const Text("New to Glimpse? Create an account"),
-                  ),
-                ]),
-              ),
-            ),
+    return AuthShell(
+      title: 'Welcome back',
+      subtitle: 'Sign in to keep discovering, saving and sharing.',
+      footer: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Text('New to Glimpse?', style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
+        TextButton(onPressed: _loading ? null : _openRegister, child: const Text('Create an account')),
+      ]),
+      child: Form(
+        key: _form,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_error != null) AuthErrorBanner(_error!),
+          TextFormField(
+            controller: _id,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            autocorrect: false,
+            autofillHints: const [AutofillHints.username, AutofillHints.email],
+            decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)),
+            validator: Validators.email,
           ),
-        ),
+          const SizedBox(height: 14),
+          PasswordField(
+            controller: _pw,
+            visible: _hide,
+            onToggle: () => setState(() => _hide = !_hide),
+            textInputAction: TextInputAction.done,
+            autofillHints: const [AutofillHints.password],
+            onSubmitted: _submit,
+            validator: (v) => Validators.required(v, 'Password'),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(onPressed: _loading ? null : _forgot, child: const Text('Forgot password?')),
+          ),
+          const SizedBox(height: 6),
+          FilledButton(
+            onPressed: _loading ? null : _submit,
+            child: _loading
+                ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                : const Text('Log in'),
+          ),
+          const SizedBox(height: 20),
+          const OrDivider(),
+          const SizedBox(height: 20),
+          GoogleSignInButton(enabled: !_loading),
+        ]),
       ),
     );
   }

@@ -14,10 +14,11 @@
 ## Features
 
 ### Authentication and User Accounts
-- Register and log in using email and password.
+- Register and log in using email and password, on a single registration page.
 - Google Sign-In.
 - Email verification.
-- Unique usernames.
+- Unique usernames (IGN) with live availability checking.
+- IGN changes allowed once every 14 days, enforced by Firestore Security Rules.
 - User profile management.
 
 ### Content Discovery
@@ -32,6 +33,9 @@
 - Display follower and following counts.
 - In-app follow notifications.
 - Following feed displaying public posts from followed creators.
+- Block and unblock accounts (kebab menu on a profile, managed in Settings).
+- Report posts and accounts with a reason selection.
+- Share profiles, posts and collections.
 
 ### Collections and Saved Posts
 - Save posts from other creators.
@@ -42,6 +46,7 @@
 ### Content Creation
 - Upload images through Cloudinary.
 - Create and publish posts.
+- After publishing, the app returns to Home and confirms the upload with a "View" shortcut to the new post.
 - Manage uploaded content.
 
 ## Project Configuration
@@ -193,9 +198,11 @@ Test the following application features:
 7. Following feed and public post visibility.
 8. Personalized For You feed.
 9. Saving and unsaving posts.
-10. Image uploads and post publishing.
-11. In-app notifications.
-12. Account deletion and related data cleanup.
+10. Image uploads and post publishing (including the success dialog and "View" shortcut).
+11. IGN changes: availability check, format validation, and the 14-day cooldown.
+12. Reporting a post and an account, blocking and unblocking a user.
+13. In-app notifications.
+14. Account deletion and related data cleanup.
 
 The original development notes indicate that the project and its security tests still require execution and verification in a properly configured environment. Do not consider the tests passed until they have actually been run.
 
@@ -209,6 +216,9 @@ The original development notes indicate that the project and its security tests 
 - Cloudinary cleanup is not automatic when posts or profile images are deleted.
 - The Following feed retrieves and merges followed creators' posts on the client, with a limit of 600 followed accounts.
 - Follower and following lists are visible to signed-in users.
+- Blocking is enforced by Firestore Security Rules for direct profile/post reads, follows and notifications. Feed queries cannot be filtered by block state in Firestore, so blocked content is also filtered by the client.
+- Reports are stored write-only in Firestore and reviewed outside the app (Firebase console / Admin SDK); there is no in-app moderation dashboard.
+- An IGN change updates the creator name on existing posts with a best-effort sync; a post keeps its old name if that sync is interrupted.
 - Firebase Spark plan usage quotas apply.
 - Some operations have security limitations because there is no trusted backend.
 

@@ -1,8 +1,19 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../core/utils/search_utils.dart';
+import '../core/utils/username_rules.dart';
+import '../core/utils/validators.dart';
 import '../models/app_user.dart';
 
 class UsernameTakenException implements Exception {}
+
+class UsernameUnchangedException implements Exception {}
+
+/// Thrown when the 14-day IGN change cooldown has not elapsed yet.
+class UsernameCooldownException implements Exception {
+  UsernameCooldownException(this.availableAt);
+  final DateTime? availableAt;
+  Duration get remaining => availableAt == null ? Duration.zero : availableAt!.difference(DateTime.now());
+}
 
 class UserRepository {
   final _db = FirebaseFirestore.instance;
@@ -80,6 +91,66 @@ class UserRepository {
         'createdAt': FieldValue.serverTimestamp(),
       });
     });
+  }
+
+  /// Changes the IGN (username) in ONE transaction:
+  ///   releases the old `usernames/{old}` lock, claims `usernames/{new}` and updates the profile.
+  /// The 14-day cooldown, the format and the uniqueness are checked here, and again by the
+  /// Firestore rules (server clock), so a tampered client cannot bypass them.
+  Future<void> changeUsername({required String uid, required String newUsername}) async {
+    final next = normalizeUsernameInput(newUsername);
+    final invalid = Validators.username(next);
+    if (invalid != null) throw ArgumentError(invalid);
+    final lower = next.toLowerCase();
+    final userRef = _users.doc(uid);
+    final newRef = _db.collection('usernames').doc(lower);
+
+    late String oldLower;
+    await _db.runTransaction((tx) async {
+      final userSnap = await tx.get(userRef);
+      if (!userSnap.exists) throw StateError('Profile not found');
+      final data = userSnap.data()!;
+      oldLower = data['usernameLower'] as String? ?? (data['username'] as String? ?? '').toLowerCase();
+      if (oldLower == lower) throw UsernameUnchangedException();
+      final changedAt = (data['usernameChangedAt'] as Timestamp?)?.toDate();
+      if (!canChangeUsername(changedAt)) throw UsernameCooldownException(usernameChangeAvailableAt(changedAt));
+      final nameSnap = await tx.get(newRef);
+      if (nameSnap.exists) throw UsernameTakenException();
+      tx.delete(_db.collection('usernames').doc(oldLower));
+      tx.set(newRef, {'uid': uid, 'username': next, 'createdAt': FieldValue.serverTimestamp()});
+      tx.update(userRef, {
+        'username': next,
+        'usernameLower': lower,
+        'usernameChangedAt': FieldValue.serverTimestamp(),
+      });
+    });
+
+    // Best effort: keep the creator name stored on existing posts in sync (and their search keywords).
+    // A failure here must not undo the successful username change.
+    try {
+      await _syncPostUsernames(uid, next);
+    } catch (_) {
+      // Ignore: posts keep the previous display name until the next successful sync.
+    }
+  }
+
+  Future<void> _syncPostUsernames(String uid, String username) async {
+    final s = await _db.collection('posts').where('ownerId', isEqualTo: uid).get();
+    for (var i = 0; i < s.docs.length; i += 400) {
+      final b = _db.batch();
+      for (final d in s.docs.skip(i).take(400)) {
+        final m = d.data();
+        b.update(d.reference, {
+          'ownerUsername': username,
+          'searchKeywords': buildSearchKeywords(
+            title: m['title'] as String? ?? '',
+            category: m['category'] as String? ?? '',
+            username: username,
+          ),
+        });
+      }
+      await b.commit();
+    }
   }
 
   Future<void> updateProfile(String uid,
@@ -164,6 +235,19 @@ class UserRepository {
       b.delete(d.reference);
       b.delete(_users.doc(d.id).collection('following').doc(uid));
       await b.commit();
+    }
+
+    // Blocks I created: remove the mirrored record on the other account too.
+    final blocked = await u.collection('blocked').get();
+    for (final d in blocked.docs) {
+      try {
+        final b = _db.batch();
+        b.delete(d.reference);
+        b.delete(_users.doc(d.id).collection('blockedBy').doc(uid));
+        await b.commit();
+      } on FirebaseException {
+        // Best effort: a missing mirror must not stop account deletion.
+      }
     }
 
     await _deleteAll(_db.collection('posts').where('ownerId', isEqualTo: uid));

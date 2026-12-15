@@ -26,11 +26,17 @@ service cloud.firestore {
     function myViewDoc(postId) {
       return /databases/$(database)/documents/posts/$(postId)/views/$(request.auth.uid);
     }
+    // True when a blocked b or b blocked a (the block pair is mirrored, see the blocked/blockedBy rules).
+    function blockedEither(a, b) {
+      return exists(/databases/$(database)/documents/users/$(a)/blocked/$(b))
+          || exists(/databases/$(database)/documents/users/$(b)/blocked/$(a));
+    }
 
     // A notification written by ANOTHER user ("X followed you", "X saved your image") into `uid`'s inbox.
     // It must be attributed to the sender, start unread, and be accompanied by the action that causes it.
     function senderNotification(uid) {
       return signedIn() && request.auth.uid != uid
+        && !blockedEither(uid, request.auth.uid)
         && request.resource.data.keys().hasOnly(['type','title','body','postId','fromUid','read','createdAt'])
         && request.resource.data.fromUid == request.auth.uid
         && request.resource.data.read == false
@@ -46,9 +52,9 @@ service cloud.firestore {
 
     // ---------- Users ----------
     match /users/{uid} {
-      // A profile can be opened by id. Listing/searching returns only profiles that kept
-      // "Appear in search" on, plus your own.
-      allow get: if signedIn();
+      // A profile can be opened by id unless either side blocked the other.
+      // Listing/searching returns only profiles that kept "Appear in search" on, plus your own.
+      allow get: if signedIn() && !blockedEither(uid, request.auth.uid);
       allow list: if signedIn()
         && (resource.data.settings.searchable == true || uid == request.auth.uid);
 
@@ -73,23 +79,37 @@ service cloud.firestore {
              .hasOnly(['pushEnabled','notifyOnSave','notifyOnFollow','defaultPrivate','searchable','themeMode'])
         && request.resource.data.createdAt == request.time;
 
-      // Owners may edit profile fields only. The username and createdAt can never change.
-      allow update: if isOwner(uid)
-        && request.resource.data.diff(resource.data).affectedKeys()
+      // Owners may edit profile fields. The IGN has its own stricter rule below.
+      allow update: if isOwner(uid) && (
+        (request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['displayName','displayNameLower','bio','photoUrl','photoPublicId','interests','onboarded','settings'])
-        && request.resource.data.displayName is string
-        && request.resource.data.displayName.size() >= 1
-        && request.resource.data.displayName.size() <= 50
-        && request.resource.data.displayNameLower == request.resource.data.displayName.lower()
-        && request.resource.data.bio.size() <= 160
-        && (request.resource.data.photoUrl == resource.data.photoUrl
-            || request.resource.data.photoUrl == ''
-            || request.resource.data.photoUrl.matches('^https://res\\.cloudinary\\.com/e8tsvraj/image/upload/.*'))
-        && request.resource.data.get('photoPublicId', '').size() <= 200
-        && request.resource.data.interests.size() <= 12
-        && (request.resource.data.onboarded == resource.data.onboarded || request.resource.data.onboarded == true)
-        && request.resource.data.settings.keys()
-             .hasOnly(['pushEnabled','notifyOnSave','notifyOnFollow','defaultPrivate','searchable','themeMode']);
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() >= 1
+          && request.resource.data.displayName.size() <= 50
+          && request.resource.data.displayNameLower == request.resource.data.displayName.lower()
+          && request.resource.data.bio.size() <= 160
+          && (request.resource.data.photoUrl == resource.data.photoUrl
+              || request.resource.data.photoUrl == ''
+              || request.resource.data.photoUrl.matches('^https://res\\.cloudinary\\.com/e8tsvraj/image/upload/.*'))
+          && request.resource.data.get('photoPublicId', '').size() <= 200
+          && request.resource.data.interests.size() <= 12
+          && (request.resource.data.onboarded == resource.data.onboarded || request.resource.data.onboarded == true)
+          && request.resource.data.settings.keys()
+               .hasOnly(['pushEnabled','notifyOnSave','notifyOnFollow','defaultPrivate','searchable','themeMode']))
+        ||
+        // IGN change: valid format, a free name claimed in the same write, and one change every 14 days.
+        (request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['username','usernameLower','usernameChangedAt'])
+          && request.resource.data.username is string
+          && request.resource.data.username.matches('^[a-zA-Z0-9_.]{3,20}$')
+          && request.resource.data.username != resource.data.username
+          && request.resource.data.usernameLower == request.resource.data.username.lower()
+          && request.resource.data.usernameChangedAt == request.time
+          && (!resource.data.keys().hasAny(['usernameChangedAt'])
+              || request.time >= resource.data.usernameChangedAt + duration.value(14, 'd'))
+          && !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.usernameLower))
+          && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == uid)
+      );
 
       allow delete: if isOwner(uid);
 
@@ -128,6 +148,32 @@ service cloud.firestore {
       match /meta/{docId}    { allow read, write: if isOwner(uid); }
       match /private/{docId} { allow read, write: if isOwner(uid); }
 
+      // Blocking is a mirrored pair, written together:
+      //   users/{blocker}/blocked/{blockedUid}   and   users/{blockedUid}/blockedBy/{blocker}
+      // Only the blocker can create the pair or remove it again.
+      match /blocked/{blockedUid} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && blockedUid != uid
+          && request.resource.data.keys().hasOnly(['uid','createdAt'])
+          && request.resource.data.uid == blockedUid
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(blockedUid))
+          && existsAfter(/databases/$(database)/documents/users/$(blockedUid)/blockedBy/$(uid));
+        allow update: if false;
+        allow delete: if isOwner(uid);
+      }
+      match /blockedBy/{blockerUid} {
+        allow read: if isOwner(uid);
+        allow create: if signedIn() && request.auth.uid == blockerUid && blockerUid != uid
+          && request.resource.data.keys().hasOnly(['blocker','createdAt'])
+          && request.resource.data.blocker == blockerUid
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(blockerUid))
+          && existsAfter(/databases/$(database)/documents/users/$(blockerUid)/blocked/$(uid));
+        allow update: if false;
+        allow delete: if signedIn() && request.auth.uid == blockerUid;
+      }
+
       // Inbox. The owner reads, marks as read and deletes. Other users may only drop in a follow/save
       // notification about their own action, and may overwrite or remove just their own one.
       match /notifications/{nid} {
@@ -151,6 +197,7 @@ service cloud.firestore {
       match /following/{otherUid} {
         allow read: if signedIn();
         allow create: if isOwner(uid) && otherUid != uid
+          && !blockedEither(uid, otherUid)
           && request.resource.data.keys().hasOnly(['uid','createdAt'])
           && request.resource.data.uid == otherUid
           && request.resource.data.createdAt == request.time
@@ -162,6 +209,7 @@ service cloud.firestore {
       match /followers/{otherUid} {
         allow read: if signedIn();
         allow create: if signedIn() && request.auth.uid == otherUid && uid != otherUid
+          && !blockedEither(uid, otherUid)
           && request.resource.data.keys().hasOnly(['uid','createdAt'])
           && request.resource.data.uid == otherUid
           && request.resource.data.createdAt == request.time
@@ -174,7 +222,10 @@ service cloud.firestore {
 
     // ---------- Username uniqueness lock ----------
     match /usernames/{name} {
-      allow read: if signedIn();
+      // The sign-up page checks availability before an account exists, so one name can be
+      // read by its exact id. Listing every username still requires being signed in.
+      allow get: if true;
+      allow list: if signedIn();
       // Only claimable together with your own profile document (same transaction).
       allow create: if signedIn()
         && name.matches('^[a-z0-9_.]{3,20}$')
@@ -183,9 +234,16 @@ service cloud.firestore {
         && request.resource.data.username is string
         && request.resource.data.username.lower() == name
         && request.resource.data.createdAt == request.time
-        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameLower == name;
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameLower == name
+        // A name can only be re-claimed after the 14-day IGN cooldown (initial sign-up is exempt).
+        && (!exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            || request.time >= get(/databases/$(database)/documents/users/$(request.auth.uid))
+                 .data.get('usernameChangedAt', timestamp.date(1970, 1, 1)) + duration.value(14, 'd'));
       allow update: if false;
-      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      // A reservation can only be released together with the matching profile change/deletion.
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid
+        && (!existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+            || getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameLower != name);
     }
 
     // ---------- Posts ----------
@@ -193,8 +251,9 @@ service cloud.firestore {
       // Private posts are readable only by their owner, for single reads and queries alike.
       // Following someone never grants access to their private posts.
       allow get: if signedIn() && (resource == null
-        || resource.data.visibility == 'public'
-        || resource.data.ownerId == request.auth.uid);
+        || ((resource.data.visibility == 'public'
+             || resource.data.ownerId == request.auth.uid)
+            && !blockedEither(resource.data.ownerId, request.auth.uid)));
 
       allow list: if signedIn() && (resource.data.visibility == 'public'
         || resource.data.ownerId == request.auth.uid);
@@ -220,15 +279,18 @@ service cloud.firestore {
         && request.resource.data.searchKeywords.size() <= 400;
 
       allow update: if signedIn() && (
-        // Owner edits content fields only
+        // Owner edits content fields. ownerUsername may only be kept or set to their current IGN
+        // (synced after a username change).
         (resource.data.ownerId == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['title','description','category','visibility','searchKeywords','updatedAt'])
+              .hasOnly(['title','description','category','visibility','searchKeywords','updatedAt','ownerUsername'])
           && request.resource.data.title.size() >= 3 && request.resource.data.title.size() <= 80
           && request.resource.data.description.size() <= 500
           && validCategory(request.resource.data.category)
           && request.resource.data.visibility in ['public','private']
-          && request.resource.data.searchKeywords.size() <= 400)
+          && request.resource.data.searchKeywords.size() <= 400
+          && (request.resource.data.ownerUsername == resource.data.ownerUsername
+              || request.resource.data.ownerUsername == userDoc(request.auth.uid).data.username))
         ||
         // Save: +1, only in the same write that creates the saver's own counted `saved` document.
         (resource.data.visibility == 'public'
@@ -268,6 +330,32 @@ service cloud.firestore {
           && request.resource.data.at == request.time;
         allow read, update, delete: if false;
       }
+    }
+
+    // ---------- Reports ----------
+    // Append-only and write-only: users can file a report, nobody can read, edit or delete them
+    // from the app (the team reviews them with the Firebase console / Admin SDK).
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(
+             ['type','targetId','targetOwnerId','reporterId','reason','details','status','createdAt'])
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.type in ['post','user']
+        && request.resource.data.targetId is string
+        && request.resource.data.targetOwnerId is string
+        && request.resource.data.reason in
+             ['spam','harassment','hate','nudity','violence','misinformation','impersonation','other']
+        && request.resource.data.details is string
+        && request.resource.data.details.size() <= 500
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && ((request.resource.data.type == 'post'
+              && exists(/databases/$(database)/documents/posts/$(request.resource.data.targetId))
+              && postData(request.resource.data.targetId).ownerId == request.resource.data.targetOwnerId)
+            || (request.resource.data.type == 'user'
+              && request.resource.data.targetId == request.resource.data.targetOwnerId
+              && exists(/databases/$(database)/documents/users/$(request.resource.data.targetId))));
+      allow read, update, delete: if false;
     }
   }
 }

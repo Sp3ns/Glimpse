@@ -16,11 +16,14 @@ class NotificationRepository {
 
   Future<void> markAllRead(String uid) async {
     final s = await _col(uid).where('read', isEqualTo: false).get();
-    final b = _db.batch();
-    for (final d in s.docs) {
-      b.update(d.reference, {'read': true});
+    // Firestore allows at most 500 writes per batch.
+    for (var i = 0; i < s.docs.length; i += 400) {
+      final b = _db.batch();
+      for (final d in s.docs.skip(i).take(400)) {
+        b.update(d.reference, {'read': true});
+      }
+      await b.commit();
     }
-    await b.commit();
   }
 
   Future<void> delete(String uid, String id) => _col(uid).doc(id).delete();

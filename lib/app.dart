@@ -4,16 +4,19 @@ import 'package:provider/provider.dart';
 import 'core/app_keys.dart';
 import 'core/theme.dart';
 import 'providers/auth_provider.dart';
+import 'providers/blocks_provider.dart';
 import 'providers/collections_provider.dart';
 import 'providers/discover_provider.dart';
 import 'providers/following_feed_provider.dart';
 import 'providers/home_provider.dart';
 import 'providers/notifications_provider.dart';
 import 'providers/search_provider.dart';
+import 'providers/shell_controller.dart';
 import 'providers/upload_provider.dart';
 import 'repositories/activity_repository.dart';
 import 'repositories/collection_repository.dart';
 import 'repositories/follow_repository.dart';
+import 'repositories/moderation_repository.dart';
 import 'repositories/notification_repository.dart';
 import 'repositories/post_repository.dart';
 import 'repositories/user_repository.dart';
@@ -37,6 +40,7 @@ class GlimpseApp extends StatelessWidget {
         Provider(create: (_) => PostRepository()),
         Provider(create: (_) => ActivityRepository()),
         Provider(create: (_) => NotificationRepository()),
+        Provider(create: (_) => ModerationRepository()),
         Provider(create: (c) => FollowRepository(c.read<UserRepository>())),
         Provider(
           create: (c) => CollectionRepository(
@@ -75,6 +79,12 @@ class GlimpseApp extends StatelessWidget {
           create: (c) => NotificationsProvider(c.read<NotificationRepository>()),
           update: (c, a, p) => p!..bindUser(a.readyUser),
         ),
+        ChangeNotifierProxyProvider<AuthProvider, BlocksProvider>(
+          lazy: false,
+          create: (c) => BlocksProvider(c.read<ModerationRepository>()),
+          update: (c, a, p) => p!..bindUser(a.readyUser),
+        ),
+        ChangeNotifierProvider(create: (_) => ShellController()),
         ChangeNotifierProxyProvider<AuthProvider, FollowingFeedProvider>(
           lazy: false,
           create: (c) => FollowingFeedProvider(c.read<PostRepository>(), c.read<FollowRepository>()),

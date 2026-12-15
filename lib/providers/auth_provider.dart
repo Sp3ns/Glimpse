@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import '../core/utils/username_rules.dart';
+import '../core/utils/validators.dart';
 import '../models/app_user.dart';
 import '../repositories/collection_repository.dart';
 import '../repositories/user_repository.dart';
@@ -15,7 +17,7 @@ class GoogleResult {
   final String? message, email;
 }
 
-/// Outcome of creating an account. [fixDetails] means the username or email must be changed (back to step 1).
+/// Outcome of creating an account. [fixDetails] means the username or email must be changed.
 class RegisterResult {
   const RegisterResult.ok()
       : error = null,
@@ -148,6 +150,9 @@ class AuthProvider extends ChangeNotifier {
     required String email,
     required String password,
   }) async {
+    // Validate before creating the Firebase account, so an invalid IGN never leaves a half-made account.
+    final invalid = Validators.username(normalizeUsernameInput(username));
+    if (invalid != null) return RegisterResult.failed(invalid, fixDetails: true);
     busy = true;
     notifyListeners();
     try {
@@ -197,6 +202,35 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<bool> isUsernameAvailable(String username) => _users.isUsernameAvailable(username);
+
+  /// Changes the IGN. The format, availability and the 14-day cooldown are validated before writing.
+  /// Returns an error message, or null on success (the profile stream then updates automatically).
+  Future<String?> changeUsername(String rawUsername) async {
+    final me = profile;
+    if (me == null) return 'Please sign in again.';
+    final next = normalizeUsernameInput(rawUsername);
+    final invalid = Validators.username(next);
+    if (invalid != null) return invalid;
+    if (next.toLowerCase() == me.username.toLowerCase()) return null; // nothing to change
+    if (!canChangeUsername(me.usernameChangedAt)) {
+      return 'You can change your username again in '
+          '${formatUsernameCooldown(usernameChangeRemaining(me.usernameChangedAt))}.';
+    }
+    try {
+      await _users.changeUsername(uid: me.uid, newUsername: next);
+      return null;
+    } on UsernameTakenException {
+      return 'That username is already taken. Please choose another.';
+    } on UsernameCooldownException catch (e) {
+      return 'You can change your username again in ${formatUsernameCooldown(e.remaining)}.';
+    } on UsernameUnchangedException {
+      return null;
+    } on ArgumentError catch (e) {
+      return e.message?.toString() ?? 'That username is not valid.';
+    } catch (_) {
+      return 'Could not change your username. Check your connection and try again.';
+    }
+  }
 
   // ------------------------------------------------------ Email verification
 

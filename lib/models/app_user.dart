@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../core/utils/username_rules.dart';
 
 class AppUser {
   const AppUser({
@@ -16,12 +17,20 @@ class AppUser {
     this.defaultPrivate = false,
     this.searchable = true,
     this.createdAt,
+    this.usernameChangedAt,
   });
 
   final String uid, username, displayName, bio, photoUrl, photoPublicId;
   final List<String> interests;
   final bool onboarded, pushEnabled, notifyOnSave, notifyOnFollow, defaultPrivate, searchable;
   final DateTime? createdAt;
+
+  /// Last successful IGN change. Null means the user never changed it.
+  final DateTime? usernameChangedAt;
+
+  DateTime? get nextUsernameChangeAt => usernameChangeAvailableAt(usernameChangedAt);
+  Duration get usernameCooldownRemaining => usernameChangeRemaining(usernameChangedAt);
+  bool get canChangeUsernameNow => canChangeUsername(usernameChangedAt);
 
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data() ?? {};
@@ -41,6 +50,7 @@ class AppUser {
       defaultPrivate: s['defaultPrivate'] as bool? ?? false,
       searchable: s['searchable'] as bool? ?? true,
       createdAt: (m['createdAt'] as Timestamp?)?.toDate(),
+      usernameChangedAt: (m['usernameChangedAt'] as Timestamp?)?.toDate(),
     );
   }
 }
