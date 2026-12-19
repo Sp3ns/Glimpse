@@ -32,6 +32,11 @@ service cloud.firestore {
           || exists(/databases/$(database)/documents/users/$(b)/blocked/$(a));
     }
 
+    // Fields written by the current update (only meaningful in update rules).
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
     // A notification written by ANOTHER user ("X followed you", "X saved your image") into `uid`'s inbox.
     // It must be attributed to the sender, start unread, and be accompanied by the action that causes it.
     function senderNotification(uid) {
@@ -79,27 +84,35 @@ service cloud.firestore {
              .hasOnly(['pushEnabled','notifyOnSave','notifyOnFollow','defaultPrivate','searchable','themeMode'])
         && request.resource.data.createdAt == request.time;
 
-      // Owners may edit profile fields. The IGN has its own stricter rule below.
+      // Owners may edit profile fields. Each field is validated only when it is written, so an
+      // account created by an older version (missing a field) can still update the rest.
       allow update: if isOwner(uid) && (
-        (request.resource.data.diff(resource.data).affectedKeys()
+        (changed()
              .hasOnly(['displayName','displayNameLower','bio','photoUrl','photoPublicId','interests','onboarded','settings'])
-          && request.resource.data.displayName is string
-          && request.resource.data.displayName.size() >= 1
-          && request.resource.data.displayName.size() <= 50
-          && request.resource.data.displayNameLower == request.resource.data.displayName.lower()
-          && request.resource.data.bio.size() <= 160
-          && (request.resource.data.photoUrl == resource.data.photoUrl
+          && (!changed().hasAny(['displayName','displayNameLower'])
+              || (request.resource.data.displayName is string
+                  && request.resource.data.displayName.size() >= 1
+                  && request.resource.data.displayName.size() <= 50
+                  && request.resource.data.displayNameLower == request.resource.data.displayName.lower()))
+          && (!changed().hasAny(['bio'])
+              || (request.resource.data.bio is string && request.resource.data.bio.size() <= 160))
+          && (!changed().hasAny(['photoUrl'])
+              || request.resource.data.photoUrl == resource.data.get('photoUrl', '')
               || request.resource.data.photoUrl == ''
               || request.resource.data.photoUrl.matches('^https://res\\.cloudinary\\.com/e8tsvraj/image/upload/.*'))
-          && request.resource.data.get('photoPublicId', '').size() <= 200
-          && request.resource.data.interests.size() <= 12
-          && (request.resource.data.onboarded == resource.data.onboarded || request.resource.data.onboarded == true)
-          && request.resource.data.settings.keys()
-               .hasOnly(['pushEnabled','notifyOnSave','notifyOnFollow','defaultPrivate','searchable','themeMode']))
+          && (!changed().hasAny(['photoPublicId'])
+              || (request.resource.data.photoPublicId is string && request.resource.data.photoPublicId.size() <= 200))
+          && (!changed().hasAny(['interests'])
+              || (request.resource.data.interests is list && request.resource.data.interests.size() <= 12))
+          && (!changed().hasAny(['onboarded'])
+              || request.resource.data.onboarded == true
+              || request.resource.data.onboarded == resource.data.get('onboarded', false))
+          && (!changed().hasAny(['settings'])
+              || request.resource.data.settings.diff(resource.data.get('settings', {})).affectedKeys()
+                   .hasOnly(['pushEnabled','notifyOnSave','notifyOnFollow','defaultPrivate','searchable','themeMode'])))
         ||
         // IGN change: valid format, a free name claimed in the same write, and one change every 14 days.
-        (request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['username','usernameLower','usernameChangedAt'])
+        (changed().hasOnly(['username','usernameLower','usernameChangedAt'])
           && request.resource.data.username is string
           && request.resource.data.username.matches('^[a-zA-Z0-9_.]{3,20}$')
           && request.resource.data.username != resource.data.username
@@ -107,7 +120,13 @@ service cloud.firestore {
           && request.resource.data.usernameChangedAt == request.time
           && (!resource.data.keys().hasAny(['usernameChangedAt'])
               || request.time >= resource.data.usernameChangedAt + duration.value(14, 'd'))
-          && !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.usernameLower))
+          && !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.get('usernameLower', resource.data.username.lower())))
+          && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == uid)
+        ||
+        // One-time repair for accounts created before `usernameLower` existed: the owner may
+        // restore their search index, but only to their own reserved username.
+        (changed().hasOnly(['usernameLower'])
+          && request.resource.data.usernameLower == resource.data.username.lower()
           && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == uid)
       );
 
@@ -170,7 +189,12 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && exists(/databases/$(database)/documents/users/$(blockerUid))
           && existsAfter(/databases/$(database)/documents/users/$(blockerUid)/blocked/$(uid));
-        allow update: if false;
+        // Re-writing the mirror with the same shape is allowed so the blocker can complete a
+        // block whose mirror already exists (e.g. the other account blocked them earlier).
+        allow update: if signedIn() && request.auth.uid == blockerUid && blockerUid != uid
+          && request.resource.data.keys().hasOnly(['blocker','createdAt'])
+          && request.resource.data.blocker == blockerUid
+          && request.resource.data.createdAt == request.time;
         allow delete: if signedIn() && request.auth.uid == blockerUid;
       }
 
@@ -187,7 +211,7 @@ service cloud.firestore {
                           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']))
                       || (senderNotification(uid) && resource.data.fromUid == request.auth.uid);
         allow delete: if isOwner(uid)
-                      || (signedIn() && (resource == null || resource.data.fromUid == request.auth.uid));
+                      || (signedIn() && (resource == null || resource.data.get('fromUid', '') == request.auth.uid));
       }
 
       // Follow graph. Readable by signed-in users (public follower lists). A follow is a MIRRORED PAIR:

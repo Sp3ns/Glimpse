@@ -118,6 +118,22 @@ test('the owner can delete their profile and username, nobody else can', async (
   await assertFails(deleteDoc(doc(as('bob'), 'users/alice')));
   await assertSucceeds(deleteDoc(doc(as('alice'), 'users/alice')));
 });
+test('a legacy profile missing fields can still update settings and repair its indexes', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    // Shape written by an older app version: no displayNameLower, bio, interests or settings.
+    await setDoc(doc(db, 'users/legacy'), { username: 'legacy', displayName: 'Legacy' });
+    await setDoc(doc(db, 'usernames/legacy'), { uid: 'legacy', username: 'legacy', createdAt: new Date() });
+  });
+  const ctx = as('legacy');
+  // A settings-only write used to be refused because the untouched fields were missing.
+  await assertSucceeds(updateDoc(doc(ctx, 'users/legacy'), { 'settings.searchable': false }));
+  // The lowercase IGN index can be restored, but only to the reserved name.
+  await assertSucceeds(updateDoc(doc(ctx, 'users/legacy'), { usernameLower: 'legacy' }));
+  await assertFails(updateDoc(doc(ctx, 'users/legacy'), { usernameLower: 'alice' }));
+  // Unknown settings keys are still rejected.
+  await assertFails(updateDoc(doc(ctx, 'users/legacy'), { 'settings.hacked': true }));
+});
 
 // ---- IGN changes ------------------------------------------------------------------------------
 async function changeUsername(uid, from, to) {

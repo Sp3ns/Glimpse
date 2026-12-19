@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter/material.dart';
 import '../core/constants.dart';
+import '../core/theme.dart';
 import '../models/post.dart';
 
 class LoadingView extends StatelessWidget {
@@ -27,22 +28,27 @@ class EmptyState extends StatelessWidget {
     final t = Theme.of(context);
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(AppSpacing.xl),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 56, color: t.colorScheme.outline),
-          const SizedBox(height: 16),
-          Text(title, textAlign: TextAlign.center, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(color: t.colorScheme.primaryContainer.withValues(alpha: 0.55), shape: BoxShape.circle),
+            child: Icon(icon, size: 40, color: t.colorScheme.primary),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(title, textAlign: TextAlign.center, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
           if (message != null) ...[
-            const SizedBox(height: 8),
-            Text(message!, textAlign: TextAlign.center, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+            const SizedBox(height: AppSpacing.xs),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 340),
+              child: Text(message!,
+                  textAlign: TextAlign.center,
+                  style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+            ),
           ],
           if (actionLabel != null) ...[
-            const SizedBox(height: 20),
-            FilledButton.tonal(
-              onPressed: onAction,
-              style: FilledButton.styleFrom(minimumSize: const Size(180, 48)),
-              child: Text(actionLabel!),
-            ),
+            const SizedBox(height: AppSpacing.lg),
+            FilledButton.tonal(onPressed: onAction, child: Text(actionLabel!)),
           ],
         ]),
       ),
@@ -80,6 +86,8 @@ class UserAvatar extends StatelessWidget {
           : (kIsWeb
               ? NetworkImage(url, webHtmlElementStrategy: WebHtmlElementStrategy.prefer) as ImageProvider
               : CachedNetworkImageProvider(url)),
+      // A broken/expired photo URL must fall back to the initials, not throw.
+      onForegroundImageError: url.isEmpty ? null : (_, __) {},
       child: Text(initial, style: TextStyle(color: s.onPrimaryContainer, fontWeight: FontWeight.w700, fontSize: radius * 0.8)),
     );
   }
@@ -109,6 +117,8 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
+/// Floating feedback message. Error and success states differ by icon AND wording,
+/// never by colour alone (the icon is always accompanied by the message text).
 void showSnack(BuildContext context, String message,
     {bool error = false, String? actionLabel, VoidCallback? onAction}) {
   final s = Theme.of(context).colorScheme;
@@ -117,13 +127,14 @@ void showSnack(BuildContext context, String message,
     ..showSnackBar(SnackBar(
       duration: Duration(seconds: actionLabel == null ? 4 : 7),
       content: Row(children: [
-        Icon(error ? Icons.error_outline : Icons.check_circle_outline, color: error ? s.error : s.primaryContainer),
+        Icon(error ? Icons.error_outline : Icons.check_circle_outline,
+            color: error ? s.error : AppColors.success),
         const SizedBox(width: 12),
-        Expanded(child: Text(message, style: TextStyle(color: s.onInverseSurface))),
+        Expanded(child: Text(message, style: const TextStyle(color: AppColors.offWhite))),
       ]),
       action: actionLabel == null
           ? null
-          : SnackBarAction(label: actionLabel, textColor: s.primaryContainer, onPressed: onAction ?? () {}),
+          : SnackBarAction(label: actionLabel, textColor: AppColors.softPink, onPressed: onAction ?? () {}),
     ));
 }
 

@@ -17,11 +17,11 @@ class _Badge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: AppColors.midnight.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(20)),
+        decoration: BoxDecoration(color: AppColors.midnightBlack.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(20)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 12, color: AppColors.white),
+          Icon(icon, size: 12, color: AppColors.offWhite),
           const SizedBox(width: 4),
-          Text(label, style: const TextStyle(color: AppColors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+          Text(label, style: const TextStyle(color: AppColors.offWhite, fontSize: 11, fontWeight: FontWeight.w600)),
         ]),
       );
 }
@@ -47,7 +47,7 @@ class PostTile extends StatelessWidget {
     final t = Theme.of(context);
     return Semantics(
       button: true,
-      label: '${post.title}, ${post.category}, by ${post.ownerUsername}',
+      label: '${post.heading}, ${post.category}, by ${post.ownerUsername.isEmpty ? 'unknown creator' : post.ownerUsername}',
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () => openPost(context, post),
@@ -61,13 +61,14 @@ class PostTile extends StatelessWidget {
           ]),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-            child: Text(post.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+            child: Text(post.heading, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: t.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
           ),
           if (showOwner)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text('@${post.ownerUsername}', maxLines: 1, overflow: TextOverflow.ellipsis,
+              child: Text(post.ownerHandle.isEmpty ? 'Glimpse creator' : post.ownerHandle,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
             ),
         ]),
@@ -134,7 +135,7 @@ class HorizontalPostCard extends StatelessWidget {
       width: 150,
       child: Semantics(
         button: true,
-        label: '${post.title}, ${post.category}',
+        label: '${post.heading}, ${post.category}',
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: () => openPost(context, post),
@@ -147,7 +148,7 @@ class HorizontalPostCard extends StatelessWidget {
               Positioned(top: 6, left: 6, child: PostBadges(post: post)),
             ]),
             const SizedBox(height: 6),
-            Text(post.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+            Text(post.heading, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: t.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
             if (caption != null)
               Text(caption!, maxLines: 1, overflow: TextOverflow.ellipsis,

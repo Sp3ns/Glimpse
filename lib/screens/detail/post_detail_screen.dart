@@ -47,6 +47,10 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   void _prepare(Post p, String me) {
     if (_futuresFor == p.id) return;
     _futuresFor = p.id;
+    _loadCreatorData(p, me);
+  }
+
+  void _loadCreatorData(Post p, String me) {
     _ownerFuture = context.read<UserRepository>().getUser(p.ownerId);
     final repo = context.read<PostRepository>();
     _moreFromOwner = repo
@@ -55,6 +59,13 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     _moreInCategory = repo
         .fetchPublic(category: p.category, limit: 10)
         .then((r) => r.posts.where((x) => x.id != p.id && x.ownerId != p.ownerId).toList());
+  }
+
+  void _retryCreatorData(Post p, String me) {
+    setState(() {
+      _futuresFor = null;
+      _prepare(p, me);
+    });
   }
 
   void _recordView(Post p, String uid) {
@@ -86,8 +97,10 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       if (!mounted) return;
       context.read<FollowingFeedProvider>().refresh();
       showSnack(context, 'Blocked @${p.ownerUsername}');
+    } on ModerationFailure catch (e) {
+      if (mounted) showSnack(context, e.message, error: true);
     } catch (_) {
-      if (mounted) showSnack(context, 'Could not block this account. Check your connection and try again.', error: true);
+      if (mounted) showSnack(context, 'Could not block this account. Please try again.', error: true);
     }
   }
 
@@ -122,6 +135,17 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       builder: (context, snap) {
         final unavailable = snap.hasError || (snap.connectionState != ConnectionState.waiting && snap.data == null);
         if (unavailable) {
+          final ownerId = widget.initial?.ownerId ?? '';
+          if (me != null && ownerId.isNotEmpty && ownerId != me.uid && blocks.isHidden(ownerId)) {
+            return Scaffold(
+              appBar: AppBar(),
+              body: const EmptyState(
+                icon: Icons.block,
+                title: 'This post is hidden',
+                message: 'It belongs to an account you blocked, or that blocked you.',
+              ),
+            );
+          }
           return Scaffold(
             appBar: AppBar(),
             body: const EmptyState(
@@ -132,7 +156,17 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
           );
         }
         final post = snap.data;
-        if (post == null || me == null) return Scaffold(appBar: AppBar(), body: const LoadingView());
+        if (post == null) return Scaffold(appBar: AppBar(), body: const LoadingView());
+        if (me == null) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const EmptyState(
+              icon: Icons.person_off_outlined,
+              title: 'Please sign in again',
+              message: 'Your profile could not be loaded. Sign out and back in to continue.',
+            ),
+          );
+        }
         if (post.ownerId != me.uid && blocks.isHidden(post.ownerId)) {
           return Scaffold(
             appBar: AppBar(),
@@ -154,7 +188,10 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     final t = Theme.of(context);
     final isOwner = post.ownerId == me.uid;
     return Scaffold(
-      body: CustomScrollView(slivers: [
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: CustomScrollView(slivers: [
         SliverAppBar(
           pinned: true,
           actions: [
@@ -210,22 +247,43 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                 ]),
               ),
               const SizedBox(height: 16),
-              Text(post.title, style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+              Text(post.heading, style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
               Wrap(spacing: 8, runSpacing: 4, children: [
-                Chip(avatar: Icon(categoryIconFor(post.category), size: 16), label: Text(post.category)),
+                if (post.category.isNotEmpty)
+                  Chip(avatar: Icon(categoryIconFor(post.category), size: 16), label: Text(post.category)),
                 if (post.isSample) const Chip(avatar: Icon(Icons.auto_awesome, size: 16), label: Text('Curated sample')),
               ]),
               FutureBuilder<AppUser?>(
                 future: _ownerFuture,
                 builder: (c, s) {
                   final u = s.data;
+                  final waiting = s.connectionState == ConnectionState.waiting;
+                  final failed = s.hasError;
+                  final username = (u?.username.isNotEmpty ?? false) ? u!.username : post.ownerUsername;
+                  final title = u?.name ?? (username.isEmpty ? 'Glimpse creator' : username);
+                  final subtitle = [
+                    if (username.isNotEmpty) '@$username',
+                    timeAgo(post.createdAt),
+                    if (waiting) 'Loading profile…',
+                    if (failed) 'Profile could not be loaded',
+                  ].join(' • ');
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: UserAvatar(url: u?.photoUrl ?? '', name: u?.displayName ?? post.ownerUsername),
-                    title: Text(u?.displayName ?? '@${post.ownerUsername}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: Text('@${post.ownerUsername} • ${timeAgo(post.createdAt)}'),
-                    trailing: u == null ? const Icon(Icons.chevron_right) : FollowButton(target: u, compact: true),
+                    leading: UserAvatar(url: u?.photoUrl ?? '', name: title),
+                    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(subtitle),
+                    trailing: waiting
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                        : failed
+                            ? IconButton(
+                                tooltip: 'Retry',
+                                icon: const Icon(Icons.refresh),
+                                onPressed: () => _retryCreatorData(post, me.uid),
+                              )
+                            : u == null
+                                ? const Icon(Icons.chevron_right)
+                                : FollowButton(target: u, compact: true),
                     onTap: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => ProfileScreen(userId: post.ownerId))),
                   );
                 },
@@ -291,16 +349,41 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
             ]),
           ),
         ),
-        SliverToBoxAdapter(child: _more('More from @${post.ownerUsername}', _moreFromOwner)),
-        SliverToBoxAdapter(child: _more('More in ${post.category}', _moreInCategory)),
+        SliverToBoxAdapter(child: _more('More from ${post.ownerHandle.isEmpty ? 'this creator' : post.ownerHandle}', _moreFromOwner,
+            () => _retryCreatorData(post, me.uid))),
+        SliverToBoxAdapter(child: _more(post.category.isEmpty ? 'More like this' : 'More in ${post.category}', _moreInCategory,
+            () => _retryCreatorData(post, me.uid))),
         const SliverToBoxAdapter(child: SizedBox(height: 32)),
-      ]),
+          ]),
+        ),
+      ),
     );
   }
 
-  Widget _more(String title, Future<List<Post>>? future) => FutureBuilder<List<Post>>(
+  Widget _more(String title, Future<List<Post>>? future, VoidCallback onRetry) => FutureBuilder<List<Post>>(
         future: future,
         builder: (c, s) {
+          if (s.connectionState == ConnectionState.waiting) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+              child: Row(children: [
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 12),
+                Expanded(child: Text('Loading $title…', style: Theme.of(c).textTheme.bodySmall)),
+              ]),
+            );
+          }
+          if (s.hasError) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Row(children: [
+                const Icon(Icons.cloud_off_rounded, size: 18),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Could not load $title.')),
+                TextButton(onPressed: onRetry, child: const Text('Retry')),
+              ]),
+            );
+          }
           final list = s.data ?? const <Post>[];
           if (list.isEmpty) return const SizedBox.shrink();
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -335,8 +418,8 @@ class _FullScreenImage extends StatelessWidget {
   final Post post;
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: AppColors.midnight,
-        appBar: AppBar(backgroundColor: AppColors.midnight, foregroundColor: Colors.white),
+        backgroundColor: AppColors.midnightBlack,
+        appBar: AppBar(backgroundColor: AppColors.midnightBlack, foregroundColor: AppColors.offWhite),
         body: Center(
           child: InteractiveViewer(
             maxScale: 5,

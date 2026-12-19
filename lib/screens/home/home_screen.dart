@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../widgets/glimpse_logo.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants.dart';
+import '../../core/theme.dart';
 import '../../core/utils/helpers.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/blocks_provider.dart';
@@ -31,14 +32,15 @@ class HomeScreen extends StatelessWidget {
           title: const GlimpseLogo(size: 32, showWordmark: true),
           actions: [
             IconButton(
-              tooltip: 'Notifications',
+              tooltip: unread > 0 ? 'Notifications, $unread unread' : 'Notifications',
               icon: Badge(
                 isLabelVisible: unread > 0,
-                label: Text('$unread'),
+                label: Text(unread > 9 ? '9+' : '$unread'),
                 child: const Icon(Icons.notifications_outlined),
               ),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
             ),
+            const SizedBox(width: 4),
           ],
           bottom: const TabBar(tabs: [Tab(text: 'For You'), Tab(text: 'Following')]),
         ),
@@ -76,38 +78,53 @@ class _ForYouTab extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${greeting()}${first.isEmpty ? '' : ', $first'}',
-                            maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                        Text.rich(
+                          TextSpan(children: [
+                            TextSpan(text: greeting()),
+                            if (first.isNotEmpty)
+                              TextSpan(
+                                text: ', $first',
+                                style: TextStyle(color: t.colorScheme.primary),
+                              ),
+                          ]),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                        ),
                         Text('What will you discover today?',
                             style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                       ]),
                     ),
                   ]),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
                   Semantics(
                     button: true,
                     label: 'Search images, creators and categories',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => _openSearch(context),
-                      child: Container(
-                        height: 52,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: t.colorScheme.surface,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: t.colorScheme.outlineVariant),
-                        ),
-                        child: Row(children: [
-                          Icon(Icons.search_rounded, color: t.colorScheme.onSurfaceVariant),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text('Search images, creators, categories',
-                                style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
+                    child: Material(
+                      color: t.colorScheme.surface,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        onTap: () => _openSearch(context),
+                        child: Container(
+                          height: 52,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(AppRadius.md),
+                            border: Border.all(color: t.colorScheme.outlineVariant),
                           ),
-                          Icon(Icons.arrow_forward_rounded, size: 18, color: t.colorScheme.outline),
-                        ]),
+                          child: Row(children: [
+                            Icon(Icons.search_rounded, color: t.colorScheme.onSurfaceVariant),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text('Search images, creators, categories',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
+                            ),
+                            Icon(Icons.tune_rounded, size: 18, color: t.colorScheme.outline),
+                          ]),
+                        ),
                       ),
                     ),
                   ),

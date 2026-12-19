@@ -1,0 +1,14 @@
+{
+  "name": "glimpse-repair",
+  "version": "1.0.0",
+  "private": true,
+  "description": "One-off repair for Glimpse documents created by older app versions (Firebase Admin SDK). Never ship this or its credentials in the app.",
+  "main": "repair_profiles.js",
+  "scripts": {
+    "dry-run": "node repair_profiles.js",
+    "repair": "node repair_profiles.js --apply"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0"
+  }
+}

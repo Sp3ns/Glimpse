@@ -68,9 +68,9 @@ class MyContentScreen extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+                          Text(p.heading, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
                           const SizedBox(height: 2),
-                          Text('${p.category} • ${timeAgo(p.createdAt)}', style: t.textTheme.bodySmall),
+                          Text('${p.category.isEmpty ? 'Uncategorized' : p.category} • ${timeAgo(p.createdAt)}', style: t.textTheme.bodySmall),
                           const SizedBox(height: 6),
                           Row(children: [
                             Icon(p.isPublic ? Icons.public : Icons.lock_outline, size: 14, color: t.colorScheme.outline),

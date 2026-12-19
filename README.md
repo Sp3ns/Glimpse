@@ -163,6 +163,20 @@ For security:
 
 Refer to the development seeding scripts in the `tools/seed` directory for implementation details.
 
+### Repairing Existing Data
+
+Accounts created by older versions of the app may be missing fields that newer versions write (display name, lowercase search indexes, settings). The app already falls back gracefully and repairs the signed-in owner automatically, but the `tools/repair` utility fixes every account at once and re-syncs the creator name stored on their posts.
+
+```bash
+cd tools/repair
+npm install
+export GOOGLE_APPLICATION_CREDENTIALS=/path/to/serviceAccountKey.json   # keep OUTSIDE the repo
+node repair_profiles.js           # dry run: prints what would change
+node repair_profiles.js --apply   # writes the changes
+```
+
+The same credential and safety guidance as the seeding utility applies: never commit service account keys.
+
 ## Testing and Verification
 
 Run Flutter static analysis:

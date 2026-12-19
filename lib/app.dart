@@ -117,7 +117,7 @@ class GlimpseApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           scaffoldMessengerKey: messengerKey,
           navigatorKey: navigatorKey,
-          theme: AppTheme.light(),
+          theme: AppTheme.dark(),
           home: const AuthGate(),
         ),
       ),

@@ -40,6 +40,7 @@ class AuthProvider extends ChangeNotifier {
   StreamSubscription<User?>? _authSub;
   StreamSubscription<AppUser?>? _profileSub;
   AuthCredential? _pendingCredential; // Google credential waiting to be linked to an existing account
+  final Set<String> _repairedProfiles = {}; // one repair attempt per account and session
 
   User? firebaseUser;
   AppUser? profile;
@@ -70,7 +71,14 @@ class AuthProvider extends ChangeNotifier {
       profile = p;
       profileChecked = true;
       profileError = false;
-      if (p != null && p.onboarded) _messaging.init(p.uid);
+      if (p != null && p.onboarded) {
+        _messaging.init(p.uid);
+        // Existing accounts created by older versions may miss fields that newer
+        // ones always write. Repair them once, from the owner's own client.
+        if (p.needsRepair && _repairedProfiles.add(p.uid)) {
+          _users.repairProfile(p).catchError((_) {});
+        }
+      }
       notifyListeners();
     }, onError: (_) {
       profileChecked = true;

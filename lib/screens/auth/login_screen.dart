@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/theme.dart';
 import '../../core/utils/validators.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common.dart';
@@ -16,13 +17,15 @@ class _LoginScreenState extends State<LoginScreen> {
   final _form = GlobalKey<FormState>();
   final _id = TextEditingController(); // email
   final _pw = TextEditingController();
-  bool _hide = true, _loading = false;
+  final _pwFocus = FocusNode();
+  bool _loading = false;
   String? _error;
 
   @override
   void dispose() {
     _id.dispose();
     _pw.dispose();
+    _pwFocus.dispose();
     super.dispose();
   }
 
@@ -54,11 +57,12 @@ class _LoginScreenState extends State<LoginScreen> {
             title: const Text('Reset your password'),
             content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Enter the email of your account and we will send you a reset link.'),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.md),
               TextField(
                 controller: ctrl,
                 autofocus: true,
                 keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.done,
                 decoration: InputDecoration(labelText: 'Email', errorText: error, prefixIcon: const Icon(Icons.mail_outline)),
               ),
             ]),
@@ -111,49 +115,57 @@ class _LoginScreenState extends State<LoginScreen> {
     return AuthShell(
       title: 'Welcome back',
       subtitle: 'Sign in to keep discovering, saving and sharing.',
-      footer: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Text('New to Glimpse?', style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
-        TextButton(onPressed: _loading ? null : _openRegister, child: const Text('Create an account')),
-      ]),
-      child: Form(
-        key: _form,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (_error != null) AuthErrorBanner(_error!),
-          TextFormField(
-            controller: _id,
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
-            autocorrect: false,
-            autofillHints: const [AutofillHints.username, AutofillHints.email],
-            decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)),
-            validator: Validators.email,
-          ),
-          const SizedBox(height: 14),
-          PasswordField(
-            controller: _pw,
-            visible: _hide,
-            onToggle: () => setState(() => _hide = !_hide),
-            textInputAction: TextInputAction.done,
-            autofillHints: const [AutofillHints.password],
-            onSubmitted: _submit,
-            validator: (v) => Validators.required(v, 'Password'),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(onPressed: _loading ? null : _forgot, child: const Text('Forgot password?')),
-          ),
-          const SizedBox(height: 6),
-          FilledButton(
-            onPressed: _loading ? null : _submit,
-            child: _loading
-                ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                : const Text('Log in'),
-          ),
-          const SizedBox(height: 20),
-          const OrDivider(),
-          const SizedBox(height: 20),
-          GoogleSignInButton(enabled: !_loading),
-        ]),
+      footer: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('New to Glimpse?', style: TextStyle(color: t.colorScheme.onSurfaceVariant)),
+          TextButton(onPressed: _loading ? null : _openRegister, child: const Text('Create an account')),
+        ],
+      ),
+      child: AutofillGroup(
+        child: Form(
+          key: _form,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_error != null) AuthErrorBanner(_error!),
+            TextFormField(
+              controller: _id,
+              enabled: !_loading,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              autofillHints: const [AutofillHints.username, AutofillHints.email],
+              onFieldSubmitted: (_) => _pwFocus.requestFocus(),
+              decoration: const InputDecoration(labelText: 'Email', hintText: 'you@example.com', prefixIcon: Icon(Icons.mail_outline)),
+              validator: Validators.email,
+            ),
+            const SizedBox(height: 14),
+            PasswordField(
+              controller: _pw,
+              enabled: !_loading,
+              focusNode: _pwFocus,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
+              onSubmitted: _submit,
+              validator: (v) => Validators.required(v, 'Password'),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(onPressed: _loading ? null : _forgot, child: const Text('Forgot password?')),
+            ),
+            const SizedBox(height: 6),
+            FilledButton(
+              onPressed: _loading ? null : _submit,
+              child: _loading
+                  ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                  : const Text('Log in'),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const OrDivider(),
+            const SizedBox(height: AppSpacing.lg),
+            GoogleSignInButton(enabled: !_loading),
+          ]),
+        ),
       ),
     );
   }

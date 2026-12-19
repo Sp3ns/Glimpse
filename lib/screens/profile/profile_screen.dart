@@ -39,14 +39,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late Stream<List<Post>> _postsStream;
   int? _publicCount; // accurate post count for other people's profiles (aggregate query)
   int? _followers, _following; // exact totals from count() queries
+  bool _countsLoading = true;
+  String? _countsError;
+  int _countsSeq = 0; // ignores answers from a superseded count request
   StreamSubscription<String>? _followSub;
 
   @override
   void initState() {
     super.initState();
-    final me = context.read<AuthProvider>().profile!;
-    _uid = widget.userId ?? me.uid;
-    _isOwn = _uid == me.uid;
+    final me = context.read<AuthProvider>().profile;
+    _uid = widget.userId ?? me?.uid ?? '';
+    _isOwn = _uid.isNotEmpty && _uid == me?.uid;
     _load();
     _loadCounts();
     // Someone was followed or unfollowed from this screen (or a post card): refresh the totals.
@@ -61,26 +64,55 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
-  void _loadCounts() {
+  Future<void> _loadCounts({bool showLoading = false}) async {
+    if (_uid.isEmpty) return;
+    final seq = ++_countsSeq;
+    if (showLoading && mounted) {
+      setState(() {
+        _countsLoading = true;
+        _countsError = null;
+      });
+    }
     final repo = context.read<FollowRepository>();
-    repo.countFollowers(_uid).then((n) {
-      if (mounted) setState(() => _followers = n);
-    }).catchError((_) {});
-    repo.countFollowing(_uid).then((n) {
-      if (mounted) setState(() => _following = n);
-    }).catchError((_) {});
+    try {
+      final counts = await Future.wait([repo.countFollowers(_uid), repo.countFollowing(_uid)]);
+      if (!mounted || seq != _countsSeq) return;
+      setState(() {
+        _followers = counts[0];
+        _following = counts[1];
+        _countsLoading = false;
+        _countsError = null;
+      });
+    } catch (_) {
+      if (!mounted || seq != _countsSeq) return;
+      setState(() {
+        _countsLoading = false;
+        _countsError = 'Could not load follower counts.';
+      });
+    }
   }
 
   void _load() {
     final users = context.read<UserRepository>();
     final posts = context.read<PostRepository>();
+    if (_uid.isEmpty) {
+      _userStream = Stream<AppUser?>.value(null);
+      _postsStream = Stream<List<Post>>.value(const []);
+      return;
+    }
     _userStream = users.watchUser(_uid);
     _postsStream = _isOwn ? posts.watchOwn(_uid) : Stream.fromFuture(posts.fetchByOwner(_uid));
     if (!_isOwn) {
+      _publicCount = null;
       posts.countByOwner(_uid).then((n) {
         if (mounted) setState(() => _publicCount = n);
       }).catchError((_) {});
     }
+  }
+
+  void _retry() {
+    setState(_load);
+    _loadCounts(showLoading: true);
   }
 
   void _openList(AppUser user, {required bool followers}) => Navigator.of(context).push(MaterialPageRoute(
@@ -104,8 +136,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       // The block removed any follow edge: rebuild the Following feed without them.
       context.read<FollowingFeedProvider>().refresh();
       showSnack(context, 'Blocked @${target.username}');
+    } on ModerationFailure catch (e) {
+      if (mounted) showSnack(context, e.message, error: true);
     } catch (_) {
-      if (mounted) showSnack(context, 'Could not block this account. Check your connection and try again.', error: true);
+      if (mounted) showSnack(context, 'Could not block this account. Please try again.', error: true);
     }
   }
 
@@ -118,6 +152,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       // A blocked profile read is refused, so the old stream may be dead: subscribe again.
       setState(_load);
       showSnack(context, 'Account unblocked');
+    } on ModerationFailure catch (e) {
+      if (mounted) showSnack(context, e.message, error: true);
     } catch (_) {
       if (mounted) showSnack(context, 'Could not unblock this account. Try again.', error: true);
     }
@@ -181,11 +217,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               );
             }
-            return Scaffold(appBar: AppBar(), body: ErrorView(message: 'Could not load this profile.', onRetry: () => setState(_load)));
+            return Scaffold(appBar: AppBar(), body: ErrorView(message: 'Could not load this profile.', onRetry: _retry));
           }
           if (!userSnap.hasData && userSnap.connectionState == ConnectionState.waiting) return const LoadingView();
           final user = userSnap.data;
-          if (user == null) return Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.person_off_outlined, title: 'Profile not found'));
+          if (user == null) {
+            return Scaffold(
+              appBar: AppBar(),
+              body: EmptyState(
+                icon: Icons.person_off_outlined,
+                title: 'Profile not found',
+                message: 'This account may have been deleted, or you may need to sign in again.',
+                actionLabel: _uid.isEmpty ? null : 'Try again',
+                onAction: _uid.isEmpty ? null : _retry,
+              ),
+            );
+          }
           if (!_isOwn && blocks.isBlocked(user.uid)) {
             return Scaffold(
               appBar: AppBar(title: Text('@${user.username}')),
@@ -223,7 +270,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               return CustomScrollView(slivers: [
                 SliverAppBar(
                   pinned: true,
-                  title: Text('@${user.username}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  title: Text(user.handle.isEmpty ? 'Profile' : user.handle, style: const TextStyle(fontWeight: FontWeight.w800)),
                   actions: _isOwn
                       ? [
                           IconButton(
@@ -259,14 +306,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           Container(
                             padding: const EdgeInsets.all(3),
                             decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: t.colorScheme.primary, width: 2)),
-                            child: UserAvatar(url: user.photoUrl, name: user.displayName, radius: 42),
+                            child: UserAvatar(url: user.photoUrl, name: user.name, radius: 42),
                           ),
                           const SizedBox(width: 16),
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              Text(user.name, maxLines: 1, overflow: TextOverflow.ellipsis,
                                   style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                              Text('@${user.username}', style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                              if (user.handle.isNotEmpty)
+                                Text(user.handle, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                               if (user.uid == AppConfig.officialUid)
                                 const Padding(
                                   padding: EdgeInsets.only(top: 6),
@@ -295,21 +343,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             _StatDivider(color: t.colorScheme.outlineVariant),
                             Expanded(
                               child: _Stat(
-                                value: _followers == null ? '-' : '$_followers',
+                                value: _followers?.toString(),
                                 label: 'Followers',
+                                loading: _countsLoading,
                                 onTap: () => _openList(user, followers: true),
                               ),
                             ),
                             _StatDivider(color: t.colorScheme.outlineVariant),
                             Expanded(
                               child: _Stat(
-                                value: _following == null ? '-' : '$_following',
+                                value: _following?.toString(),
                                 label: 'Following',
+                                loading: _countsLoading,
                                 onTap: () => _openList(user, followers: false),
                               ),
                             ),
                           ]),
                         ),
+                        if (_countsError != null)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: () => _loadCounts(showLoading: true),
+                              icon: const Icon(Icons.refresh, size: 16),
+                              label: Text(_countsError!),
+                            ),
+                          ),
                         const SizedBox(height: 10),
                         Text(
                           '$saves saves received${user.createdAt == null ? '' : '  ·  Joined ${monthYear(user.createdAt!)}'}',
@@ -342,7 +401,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 SectionHeader(title: _isOwn ? 'Your creations' : 'Creations').asSliver(),
                 if (postSnap.hasError)
-                  const SliverToBoxAdapter(child: SizedBox(height: 200, child: ErrorView(message: 'Could not load posts.')))
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 200,
+                      child: ErrorView(message: 'Could not load posts.', onRetry: _retry),
+                    ),
+                  )
                 else if (!postSnap.hasData)
                   const SliverToBoxAdapter(child: SizedBox(height: 200, child: LoadingView()))
                 else if (posts.isEmpty)
@@ -380,23 +444,30 @@ class _StatDivider extends StatelessWidget {
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label, this.onTap});
-  final String value, label;
+  const _Stat({required this.value, required this.label, this.onTap, this.loading = false});
+  final String? value;
+  final String label;
   final VoidCallback? onTap;
+  final bool loading;
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final col = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       child: Column(children: [
-        Text(value, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        SizedBox(
+          height: 22,
+          child: loading
+              ? const Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+              : Text(value ?? '–', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        ),
         Text(label, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
       ]),
     );
     if (onTap == null) return col;
     return Semantics(
       button: true,
-      label: '$value $label, tap to view the list',
+      label: loading ? 'Loading $label' : '${value ?? '–'} $label, tap to view the list',
       child: InkWell(borderRadius: BorderRadius.circular(12), onTap: onTap, child: col),
     );
   }

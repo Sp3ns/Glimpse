@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../core/utils/firestore_parse.dart';
 import '../core/utils/search_utils.dart';
 import '../core/utils/username_rules.dart';
 import '../core/utils/validators.dart';
@@ -22,12 +23,79 @@ class UserRepository {
   Stream<AppUser?> watchUser(String uid) =>
       _users.doc(uid).snapshots().map((d) => d.exists ? AppUser.fromDoc(d) : null);
 
+  /// Loads a profile, or null when it does not exist or the read is not
+  /// allowed (blocked account, deleted profile). Callers therefore always get
+  /// a value they can render a fallback for instead of an unhandled error.
   Future<AppUser?> getUser(String uid) async {
+    if (uid.isEmpty) return null;
     try {
       final d = await _users.doc(uid).get();
       return d.exists ? AppUser.fromDoc(d) : null;
     } on FirebaseException {
       return null;
+    }
+  }
+
+  /// Fills in fields that older or interrupted sign-ups may be missing, so an
+  /// existing account shows the same information as a newly created one.
+  ///
+  /// Only absent/invalid values are written (never the user's real content) and
+  /// every write goes through the normal security rules. Each step is
+  /// best-effort and independent: a refused one never blocks the others.
+  Future<void> repairProfile(AppUser u) async {
+    final ref = _users.doc(u.uid);
+    final m = (await ref.get()).data();
+    if (m == null) return;
+    final username = readFirstText([m['username'], m['usernameLower']]);
+    if (username == null) return;
+    final lower = username.toLowerCase();
+    final rawDisplayName = readText(m['displayName'])?.trim();
+    final hasDisplayName = rawDisplayName != null && rawDisplayName.isNotEmpty;
+    final displayName = hasDisplayName ? rawDisplayName : username;
+    final settings = readMap(m['settings']);
+    const defaults = <String, bool>{
+      'pushEnabled': true,
+      'notifyOnSave': true,
+      'notifyOnFollow': true,
+      'defaultPrivate': false,
+      'searchable': true,
+    };
+
+    final patch = <String, Object?>{};
+    if (!hasDisplayName) {
+      patch['displayName'] = displayName;
+      patch['displayNameLower'] = displayName.toLowerCase();
+    }
+    if (m['bio'] is! String) patch['bio'] = '';
+    if (m['photoUrl'] is! String) patch['photoUrl'] = '';
+    if (m['photoPublicId'] is! String) patch['photoPublicId'] = '';
+    if (m['interests'] is! List) patch['interests'] = <String>[];
+    if (m['settings'] is Map) {
+      for (final e in defaults.entries) {
+        if (settings[e.key] is! bool) patch['settings.${e.key}'] = e.value;
+      }
+    } else {
+      patch['settings'] = {for (final e in defaults.entries) e.key: settings[e.key] is bool ? settings[e.key] : e.value};
+    }
+    if (patch.isNotEmpty) {
+      try {
+        await ref.update(patch);
+      } on FirebaseException {
+        // A field the rules cannot validate yet stays as it is; the UI has fallbacks.
+      }
+    }
+
+    // Derived search indexes are repaired on their own, because the rules only
+    // accept them together with the matching name/reservation.
+    if (hasDisplayName && readText(m['displayNameLower']) != displayName.toLowerCase()) {
+      try {
+        await ref.update({'displayNameLower': displayName.toLowerCase()});
+      } on FirebaseException {/* not searchable by name until the next profile edit */}
+    }
+    if (readText(m['usernameLower']) != lower) {
+      try {
+        await ref.update({'usernameLower': lower});
+      } on FirebaseException {/* not searchable by IGN until the reservation exists */}
     }
   }
 

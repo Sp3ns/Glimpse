@@ -218,8 +218,15 @@ class _UploadScreenState extends State<UploadScreen> {
     );
   }
 
-  Widget _sectionLabel(ThemeData t, String s) =>
-      Text(s, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800));
+  Widget _sectionLabel(ThemeData t, String s) => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(s.toUpperCase(),
+            style: t.textTheme.labelMedium?.copyWith(
+              color: t.colorScheme.primary,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.9,
+            )),
+      );
 
   Widget _progress(BuildContext context, UploadProvider up) {
     final uploading = up.status == UploadStatus.uploading;
@@ -240,42 +247,51 @@ class _UploadScreenState extends State<UploadScreen> {
   Widget _picker(BuildContext context, UploadProvider up) {
     final t = Theme.of(context);
     if (up.image == null) {
-      return Container(
-        height: 220,
-        decoration: BoxDecoration(
-          color: t.colorScheme.surface,
+      return Material(
+        color: t.colorScheme.surface,
+        borderRadius: BorderRadius.circular(22),
+        child: InkWell(
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: up.imageError != null ? t.colorScheme.error : t.colorScheme.outlineVariant),
-        ),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: t.colorScheme.primaryContainer, shape: BoxShape.circle),
-            child: Icon(Icons.add_photo_alternate_outlined, size: 36, color: t.colorScheme.primary),
-          ),
-          const SizedBox(height: 12),
-          const Text('Choose an image to share', style: TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Text('JPG, PNG, WEBP or HEIC, up to 10 MB', style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-          const SizedBox(height: 14),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(minimumSize: const Size(130, 44)),
-              onPressed: up.busy ? null : () => up.pick(ImageSource.gallery),
-              icon: const Icon(Icons.photo_library_outlined),
-              label: Text(kIsWeb ? 'Browse files' : 'Gallery'),
+          onTap: up.busy ? null : () => up.pick(ImageSource.gallery),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 220),
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: up.imageError != null ? t.colorScheme.error : t.colorScheme.outlineVariant),
             ),
-            if (!kIsWeb) ...[
-              const SizedBox(width: 12),
-              FilledButton.tonalIcon(
-                style: FilledButton.styleFrom(minimumSize: const Size(130, 44)),
-                onPressed: up.busy ? null : () => up.pick(ImageSource.camera),
-                icon: const Icon(Icons.photo_camera_outlined),
-                label: const Text('Camera'),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: t.colorScheme.primaryContainer, shape: BoxShape.circle),
+                child: Icon(Icons.add_photo_alternate_outlined, size: 36, color: t.colorScheme.primary),
               ),
-            ],
-          ]),
-        ]),
+              const SizedBox(height: 12),
+              const Text('Choose an image to share', style: TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text('JPG, PNG, WEBP or HEIC, up to 10 MB',
+                  style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+              const SizedBox(height: 14),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(minimumSize: const Size(130, 44)),
+                  onPressed: up.busy ? null : () => up.pick(ImageSource.gallery),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: Text(kIsWeb ? 'Browse files' : 'Gallery'),
+                ),
+                if (!kIsWeb) ...[
+                  const SizedBox(width: 12),
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(minimumSize: const Size(130, 44)),
+                    onPressed: up.busy ? null : () => up.pick(ImageSource.camera),
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: const Text('Camera'),
+                  ),
+                ],
+              ]),
+            ]),
+          ),
+        ),
       );
     }
     return Stack(children: [

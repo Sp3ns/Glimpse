@@ -102,17 +102,23 @@ class _CollectionCard extends StatelessWidget {
         onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CollectionDetailScreen(collectionId: collection.id))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: SizedBox(
-                width: double.infinity,
-                child: collection.coverUrl.isEmpty
-                    ? ColoredBox(color: t.colorScheme.surfaceContainerHighest, child: Icon(Icons.collections_outlined, size: 40, color: t.colorScheme.outline))
-                    : AppNetworkImage(
-                        url: collection.coverUrl,
-                        fit: BoxFit.cover,
-                        error: ColoredBox(color: t.colorScheme.surfaceContainerHighest, child: Icon(Icons.collections_outlined, color: t.colorScheme.outline)),
-                      ),
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: t.colorScheme.outlineVariant),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(17),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: collection.coverUrl.isEmpty
+                      ? ColoredBox(color: t.colorScheme.surfaceContainerHighest, child: Icon(Icons.collections_outlined, size: 40, color: t.colorScheme.outline))
+                      : AppNetworkImage(
+                          url: collection.coverUrl,
+                          fit: BoxFit.cover,
+                          error: ColoredBox(color: t.colorScheme.surfaceContainerHighest, child: Icon(Icons.collections_outlined, color: t.colorScheme.outline)),
+                        ),
+                ),
               ),
             ),
           ),

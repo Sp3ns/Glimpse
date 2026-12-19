@@ -73,99 +73,138 @@ class SettingsScreen extends StatelessWidget {
     final t = Theme.of(context);
     final cooldown = usernameChangeRemaining(u.usernameChangedAt);
 
-    Widget header(String s) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-          child: Text(s.toUpperCase(), style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.primary, fontWeight: FontWeight.w800, letterSpacing: 1)),
+    // Grouped sections read as one unit each: a heading, then a card of rows.
+    Widget section(String title, List<Widget> rows) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 8),
+              child: Text(
+                title.toUpperCase(),
+                style: t.textTheme.labelMedium?.copyWith(
+                  color: t.colorScheme.primary,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
+                ),
+              ),
+            ),
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: t.colorScheme.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: t.colorScheme.outlineVariant),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(children: [
+                for (var i = 0; i < rows.length; i++) ...[
+                  if (i > 0) const Divider(indent: 56, endIndent: 16),
+                  rows[i],
+                ],
+              ]),
+            ),
+          ],
         );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w800))),
+      appBar: AppBar(title: const Text('Settings')),
       body: ListView(children: [
-        header('Account'),
-        ListTile(leading: const Icon(Icons.mail_outline), title: const Text('Email'), subtitle: Text(auth.email ?? '-')),
-        ListTile(
-          leading: const Icon(Icons.alternate_email),
-          title: const Text('Username / IGN'),
-          subtitle: Text(cooldown > Duration.zero
-              ? '@${u.username} · next change in ${formatUsernameCooldown(cooldown)}'
-              : '@${u.username} · can be changed now'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.edit_outlined),
-          title: const Text('Edit profile'),
-          subtitle: const Text('Photo, display name, bio and IGN'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.interests_outlined),
-          title: const Text('Your interests'),
-          subtitle: Text(u.interests.isEmpty ? 'None selected' : u.interests.join(', ')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InterestsScreen(editing: true))),
-        ),
-        if (!auth.usesGoogleOnly)
+        section('Account', [
+          ListTile(leading: const Icon(Icons.mail_outline), title: const Text('Email'), subtitle: Text(auth.email ?? '-')),
           ListTile(
-            leading: const Icon(Icons.password_outlined),
-            title: const Text('Change password'),
-            subtitle: const Text('We will email you a reset link'),
-            onTap: () async {
-              final err = await auth.resetPassword(auth.email ?? '');
-              if (context.mounted) showSnack(context, err ?? 'Password reset email sent', error: err != null);
-            },
+            leading: const Icon(Icons.alternate_email),
+            title: const Text('Username / IGN'),
+            subtitle: Text(cooldown > Duration.zero
+                ? '@${u.username} · next change in ${formatUsernameCooldown(cooldown)}'
+                : '@${u.username} · can be changed now'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen())),
           ),
-        header('Privacy'),
-        SwitchListTile(
-          secondary: const Icon(Icons.lock_outline),
-          title: const Text('Private by default'),
-          subtitle: const Text('New uploads are visible only to you'),
-          value: u.defaultPrivate,
-          onChanged: (v) => _set(context, {'defaultPrivate': v}),
-        ),
-        SwitchListTile(
-          secondary: const Icon(Icons.person_search_outlined),
-          title: const Text('Appear in people search'),
-          subtitle: const Text('Others can find your profile by name or @username'),
-          value: u.searchable,
-          onChanged: (v) => _set(context, {'searchable': v}),
-        ),
-        ListTile(
-          leading: const Icon(Icons.block),
-          title: const Text('Blocked accounts'),
-          subtitle: Text(blocks.blocked.isEmpty ? 'None' : '${blocks.blocked.length} blocked'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BlockedAccountsScreen())),
-        ),
-        header('Notifications'),
-        SwitchListTile(
-          secondary: const Icon(Icons.bookmark_outline),
-          title: const Text('When someone saves my image'),
-          value: u.notifyOnSave,
-          onChanged: (v) => _set(context, {'notifyOnSave': v}),
-        ),
-        SwitchListTile(
-          secondary: const Icon(Icons.person_add_alt_1_outlined),
-          title: const Text('When someone follows me'),
-          value: u.notifyOnFollow,
-          onChanged: (v) => _set(context, {'notifyOnFollow': v}),
-        ),
-        header('About'),
-        ListTile(
-          leading: const Icon(Icons.info_outline),
-          title: const Text('About Glimpse'),
-          subtitle: const Text('Version 1.0.0'),
-          onTap: () => showAboutDialog(context: context, applicationName: Branding.appName, applicationVersion: '1.0.0', applicationIcon: const GlimpseLogo(size: 48), children: const [Text('Discover, save and share images. Built with Flutter, Firebase and Cloudinary.')]),
-        ),
-        header('Session'),
-        ListTile(leading: const Icon(Icons.logout), title: const Text('Log out'), onTap: () => _logout(context)),
-        ListTile(
-          leading: Icon(Icons.delete_forever_outlined, color: t.colorScheme.error),
-          title: Text('Delete account', style: TextStyle(color: t.colorScheme.error)),
-          onTap: () => _delete(context),
-        ),
-        const SizedBox(height: 32),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('Edit profile'),
+            subtitle: const Text('Photo, display name, bio and IGN'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen())),
+          ),
+          ListTile(
+            leading: const Icon(Icons.interests_outlined),
+            title: const Text('Your interests'),
+            subtitle: Text(u.interests.isEmpty ? 'None selected' : u.interests.join(', ')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InterestsScreen(editing: true))),
+          ),
+          if (!auth.usesGoogleOnly)
+            ListTile(
+              leading: const Icon(Icons.password_outlined),
+              title: const Text('Change password'),
+              subtitle: const Text('We will email you a reset link'),
+              onTap: () async {
+                final err = await auth.resetPassword(auth.email ?? '');
+                if (context.mounted) showSnack(context, err ?? 'Password reset email sent', error: err != null);
+              },
+            ),
+        ]),
+        section('Privacy', [
+          SwitchListTile(
+            secondary: const Icon(Icons.lock_outline),
+            title: const Text('Private by default'),
+            subtitle: const Text('New uploads are visible only to you'),
+            value: u.defaultPrivate,
+            onChanged: (v) => _set(context, {'defaultPrivate': v}),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.person_search_outlined),
+            title: const Text('Appear in people search'),
+            subtitle: const Text('Others can find your profile by name or @username'),
+            value: u.searchable,
+            onChanged: (v) => _set(context, {'searchable': v}),
+          ),
+          ListTile(
+            leading: const Icon(Icons.block),
+            title: const Text('Blocked accounts'),
+            subtitle: Text(blocks.blocked.isEmpty ? 'None' : '${blocks.blocked.length} blocked'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BlockedAccountsScreen())),
+          ),
+        ]),
+        section('Notifications', [
+          SwitchListTile(
+            secondary: const Icon(Icons.bookmark_outline),
+            title: const Text('When someone saves my image'),
+            value: u.notifyOnSave,
+            onChanged: (v) => _set(context, {'notifyOnSave': v}),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.person_add_alt_1_outlined),
+            title: const Text('When someone follows me'),
+            value: u.notifyOnFollow,
+            onChanged: (v) => _set(context, {'notifyOnFollow': v}),
+          ),
+        ]),
+        section('About', [
+          ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text('About Glimpse'),
+            subtitle: const Text('Version 1.0.0'),
+            onTap: () => showAboutDialog(
+              context: context,
+              applicationName: Branding.appName,
+              applicationVersion: '1.0.0',
+              applicationIcon: const GlimpseLogo(size: 48),
+              children: const [Text('Discover, save and share images. Built with Flutter, Firebase and Cloudinary.')],
+            ),
+          ),
+        ]),
+        section('Session', [
+          ListTile(leading: const Icon(Icons.logout), title: const Text('Log out'), onTap: () => _logout(context)),
+          ListTile(
+            leading: Icon(Icons.delete_forever_outlined, color: t.colorScheme.error),
+            title: Text('Delete account', style: TextStyle(color: t.colorScheme.error, fontWeight: FontWeight.w600)),
+            onTap: () => _delete(context),
+          ),
+        ]),
+        const SizedBox(height: 40),
       ]),
     );
   }

@@ -4,6 +4,7 @@ import '../../core/theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/glimpse_logo.dart';
+import '../../widgets/google_logo.dart';
 
 /// Inline, accessible error message used by every auth screen (icon + text, never colour alone).
 class AuthErrorBanner extends StatelessWidget {
@@ -54,13 +55,13 @@ class AuthShell extends StatelessWidget {
     final wide = MediaQuery.sizeOf(context).width >= 920;
     final card = Container(
       width: double.infinity,
-      padding: EdgeInsets.fromLTRB(wide ? 32 : 22, showBack ? 12 : 26, wide ? 32 : 22, 28),
+      padding: EdgeInsets.fromLTRB(wide ? 36 : 22, showBack ? 12 : 28, wide ? 36 : 22, 30),
       decoration: BoxDecoration(
-        color: t.colorScheme.surface,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: Colors.white),
+        color: AppColors.deepNavy,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(color: t.colorScheme.outlineVariant.withValues(alpha: 0.7)),
         boxShadow: [
-          BoxShadow(color: AppColors.midnight.withValues(alpha: 0.07), blurRadius: 44, offset: const Offset(0, 18)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 48, offset: const Offset(0, 20)),
         ],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -75,18 +76,18 @@ class AuthShell extends StatelessWidget {
           ),
         if (!wide) ...[
           const Center(child: GlimpseLogo(size: 46, showWordmark: true)),
-          const SizedBox(height: 22),
+          const SizedBox(height: AppSpacing.lg),
         ],
-        Text(title, style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.4)),
-        const SizedBox(height: 6),
-        Text(subtitle, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant, height: 1.4)),
-        const SizedBox(height: 24),
+        Text(title, style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+        const SizedBox(height: 8),
+        Text(subtitle, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant, height: 1.45)),
+        const SizedBox(height: AppSpacing.lg),
         child,
-        if (footer != null) ...[const SizedBox(height: 18), footer!],
+        if (footer != null) ...[const SizedBox(height: AppSpacing.md), footer!],
       ]),
     );
     return Scaffold(
-      backgroundColor: AppColors.softGray,
+      backgroundColor: AppColors.midnightBlack,
       body: Stack(children: [
         const Positioned.fill(child: _AuthBackdrop()),
         SafeArea(
@@ -94,7 +95,7 @@ class AuthShell extends StatelessWidget {
             child: SingleChildScrollView(
               padding: EdgeInsets.symmetric(horizontal: wide ? 40 : 18, vertical: 24),
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: wide ? 1040 : 460),
+                constraints: BoxConstraints(maxWidth: wide ? 1060 : 440),
                 child: wide
                     ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
                         const Expanded(child: _BrandPanel()),
@@ -121,21 +122,17 @@ class _BrandPanel extends StatelessWidget {
       padding: const EdgeInsets.all(36),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(32),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.royalBlue, Color(0xFF3A4A93), AppColors.midnight],
-        ),
-        boxShadow: [BoxShadow(color: AppColors.royalBlue.withValues(alpha: 0.25), blurRadius: 40, offset: const Offset(0, 20))],
+        gradient: AppColors.panelGradient,
+        boxShadow: [BoxShadow(color: AppColors.vibrantMagenta.withValues(alpha: 0.30), blurRadius: 40, offset: const Offset(0, 20))],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         const GlimpseLogo(size: 52, showWordmark: true, onDark: true),
         const SizedBox(height: 36),
         Text('A world worth\nlooking at.',
-            style: t.textTheme.displaySmall?.copyWith(color: AppColors.white, fontWeight: FontWeight.w800, height: 1.08, letterSpacing: -1)),
+            style: t.textTheme.displaySmall?.copyWith(color: AppColors.offWhite, fontWeight: FontWeight.w800, height: 1.08, letterSpacing: -1)),
         const SizedBox(height: 14),
         Text('Discover inspiring images, follow creators you love and keep everything that catches your eye.',
-            style: t.textTheme.bodyLarge?.copyWith(color: AppColors.white.withValues(alpha: 0.82), height: 1.45)),
+            style: t.textTheme.bodyLarge?.copyWith(color: AppColors.offWhite.withValues(alpha: 0.85), height: 1.45)),
         const SizedBox(height: 32),
         const _Feature(icon: Icons.explore_outlined, text: 'Explore a personalized feed'),
         const _Feature(icon: Icons.bookmark_border_rounded, text: 'Save into collections'),
@@ -155,11 +152,11 @@ class _Feature extends StatelessWidget {
         child: Row(children: [
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: AppColors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, size: 18, color: AppColors.white),
+            decoration: BoxDecoration(color: AppColors.offWhite.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, size: 18, color: AppColors.offWhite),
           ),
           const SizedBox(width: 12),
-          Text(text, style: const TextStyle(color: AppColors.white, fontWeight: FontWeight.w600)),
+          Text(text, style: const TextStyle(color: AppColors.offWhite, fontWeight: FontWeight.w600)),
         ]),
       );
 }
@@ -175,13 +172,13 @@ class _AuthBackdrop extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFFEDF1FC), Color(0xFFF7F8FC), Colors.white],
+                  colors: [AppColors.midnightBlack, AppColors.deepNavy, Color(0xFF1E1730)],
                 ),
               ),
             ),
           ),
-          Positioned(top: -90, right: -70, child: _Blob(size: 280, color: AppColors.royalBlue.withValues(alpha: 0.10))),
-          Positioned(bottom: -110, left: -90, child: _Blob(size: 340, color: AppColors.royalBlue.withValues(alpha: 0.07))),
+          Positioned(top: -90, right: -70, child: _Blob(size: 280, color: AppColors.vibrantMagenta.withValues(alpha: 0.12))),
+          Positioned(bottom: -110, left: -90, child: _Blob(size: 340, color: AppColors.royalPurple.withValues(alpha: 0.14))),
         ]),
       );
 }
@@ -195,13 +192,13 @@ class _Blob extends StatelessWidget {
       Container(width: size, height: size, decoration: BoxDecoration(shape: BoxShape.circle, color: color));
 }
 
-/// Password input with the show/hide toggle shared by login and registration.
-class PasswordField extends StatelessWidget {
+/// Password input with its own show/hide toggle. Hidden by default: the text is
+/// only revealed while the user presses the eye button, and each field keeps
+/// its own state (the confirm field never reveals the first one).
+class PasswordField extends StatefulWidget {
   const PasswordField({
     super.key,
     required this.controller,
-    required this.visible,
-    required this.onToggle,
     this.label = 'Password',
     this.helperText,
     this.validator,
@@ -209,11 +206,10 @@ class PasswordField extends StatelessWidget {
     this.onSubmitted,
     this.autofillHints,
     this.enabled = true,
+    this.focusNode,
   });
 
   final TextEditingController controller;
-  final bool visible;
-  final VoidCallback onToggle;
   final String label;
   final String? helperText;
   final String? Function(String?)? validator;
@@ -221,27 +217,38 @@ class PasswordField extends StatelessWidget {
   final VoidCallback? onSubmitted;
   final Iterable<String>? autofillHints;
   final bool enabled;
+  final FocusNode? focusNode;
+
+  @override
+  State<PasswordField> createState() => _PasswordFieldState();
+}
+
+class _PasswordFieldState extends State<PasswordField> {
+  bool _visible = false; // hidden by default
 
   @override
   Widget build(BuildContext context) => TextFormField(
-        controller: controller,
-        enabled: enabled,
-        obscureText: !visible,
-        textInputAction: textInputAction,
-        autofillHints: autofillHints,
-        onFieldSubmitted: (_) => onSubmitted?.call(),
+        controller: widget.controller,
+        focusNode: widget.focusNode,
+        enabled: widget.enabled,
+        obscureText: !_visible,
+        autocorrect: false,
+        enableSuggestions: false,
+        textInputAction: widget.textInputAction,
+        autofillHints: widget.autofillHints,
+        onFieldSubmitted: (_) => widget.onSubmitted?.call(),
         decoration: InputDecoration(
-          labelText: label,
-          helperText: helperText,
+          labelText: widget.label,
+          helperText: widget.helperText,
           helperMaxLines: 2,
           prefixIcon: const Icon(Icons.lock_outline),
           suffixIcon: IconButton(
-            tooltip: visible ? 'Hide password' : 'Show password',
-            icon: Icon(visible ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-            onPressed: onToggle,
+            tooltip: _visible ? 'Hide password' : 'Show password',
+            icon: Icon(_visible ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+            onPressed: () => setState(() => _visible = !_visible),
           ),
         ),
-        validator: validator,
+        validator: widget.validator,
       );
 }
 
@@ -298,11 +305,19 @@ class _GoogleSignInButtonState extends State<GoogleSignInButton> {
 
   @override
   Widget build(BuildContext context) {
+    // Follows Google's sign-in branding: the official multicolored "G" mark at
+    // its standard 18-20px size, here on the app's dark button surface.
     return OutlinedButton.icon(
       onPressed: (!widget.enabled || _busy) ? null : _run,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: AppColors.darkPurple,
+        foregroundColor: AppColors.offWhite,
+        side: const BorderSide(color: AppColors.borderStrong),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+      ),
       icon: _busy
           ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2.2))
-          : const Icon(Icons.g_mobiledata_rounded, size: 30),
+          : const GoogleLogo(size: 20),
       label: const Text('Continue with Google'),
     );
   }

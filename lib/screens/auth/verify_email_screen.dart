@@ -88,6 +88,19 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> with WidgetsBindi
       footer: TextButton(onPressed: auth.signOut, child: const Text('Use a different account')),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_error != null) AuthErrorBanner(_error!),
+        Container(
+          margin: const EdgeInsets.only(bottom: 20),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(children: [
+            Icon(Icons.mark_email_unread_outlined, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Open the link in the email, then come back to this screen.')),
+          ]),
+        ),
         FilledButton(
           onPressed: _checking ? null : () => _check(),
           child: _checking

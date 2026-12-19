@@ -23,6 +23,8 @@ class _BlockedAccountsScreenState extends State<BlockedAccountsScreen> {
     try {
       await context.read<ModerationRepository>().unblock(me: me.uid, target: uid);
       if (mounted) showSnack(context, 'Account unblocked');
+    } on ModerationFailure catch (e) {
+      if (mounted) showSnack(context, e.message, error: true);
     } catch (_) {
       if (mounted) showSnack(context, 'Could not unblock this account. Try again.', error: true);
     }
